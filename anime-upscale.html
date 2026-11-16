@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Anime Upscale</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root { font-family: system-ui, sans-serif; color: #e5e7df; background: #191b17; line-height: 1.5; }
+    body { max-width: 1040px; margin: auto; padding: 28px 20px; }
+    header, .controls, .info { display: flex; align-items: center; gap: 12px; }
+    header { margin-bottom: 24px; }
+    h1 { font-size: 22px; font-weight: 500; margin: 0; }
+    header a { margin-left: auto; }
+    a { color: inherit; text-underline-offset: 3px; }
+    header a, footer, .info, #message { color: #a5ad9b; font-size: 13px; }
+    button { font: inherit; font-size: 14px; color: inherit; background: #292e24; border: 1px solid #48513d; border-radius: 4px; padding: 7px 12px; }
+    button { cursor: pointer; }
+    button:hover:not(:disabled) { background: #39432e; }
+    button:disabled { opacity: .45; cursor: default; }
+    :focus-visible { outline: 2px solid #c6dd94; outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    .controls { flex-wrap: wrap; margin-bottom: 12px; }
+    #run { background: #c6dd94; color: #202719; border-color: #c6dd94; }
+    #run:hover:not(:disabled) { background: #d7e9b0; }
+    #settings { display: flex; gap: 12px; border: 0; margin: 0; padding: 0 6px; }
+    #settings label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+    #settings input { accent-color: #c6dd94; margin: 0; }
+    #settings:disabled { opacity: .45; }
+    #settings:disabled label { cursor: default; }
+    #view-toggle { margin-left: auto; }
+    #drop-zone { border: 1px solid #394132; background: #11140f; }
+    #drop-zone.dragging { outline: 2px solid #c6dd94; }
+    #viewport { height: 60vh; min-height: 260px; overflow: auto; display: grid; place-items: center; }
+    #empty { align-self: stretch; justify-self: stretch; color: #a5ad9b; background: transparent; border: 0; border-radius: 0; padding: 24px; }
+    #empty:hover:not(:disabled) { background: #1c2217; }
+    #empty:focus-visible { outline-offset: -4px; }
+    #comparison { position: relative; max-width: 100%; max-height: 100%; background-color: #252b20; background-image: conic-gradient(#333b2d 25%, transparent 0 50%, #333b2d 0 75%, transparent 0); background-size: 20px 20px; }
+    #comparison.actual { max-width: none; max-height: none; margin: 20px; }
+    #original, #result { display: block; width: 100%; height: 100%; object-fit: fill; }
+    #original { position: absolute; inset: 0; }
+    #result { position: relative; clip-path: inset(0 0 0 var(--split, 50%)); }
+    #divider { position: absolute; top: 0; bottom: 0; left: var(--split, 50%); width: 44px; transform: translateX(-50%); cursor: ew-resize; touch-action: none; user-select: none; }
+    #divider::before { content: ""; position: absolute; top: 0; bottom: 0; left: 21px; width: 2px; background: white; box-shadow: 0 0 2px #111; }
+    #divider::after { content: "↔"; position: absolute; top: min(50%, 25vh); left: 4px; transform: translateY(-50%); width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid white; border-radius: 50%; background: #202719; color: white; }
+    #divider:focus-visible { outline: none; }
+    #divider:focus-visible::after { outline: 2px solid #c6dd94; outline-offset: 3px; }
+    .image-label { position: absolute; top: 8px; padding: 2px 6px; background: #111b; color: white; font-size: 12px; pointer-events: none; }
+    #before-label { left: 8px; }
+    #after-label { right: 8px; }
+    #original, #result { user-select: none; }
+    .info { justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; margin-top: 10px; }
+    #filename { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+    #dimensions { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    #message { margin: 8px 0 0; overflow-wrap: anywhere; }
+    #message.error { color: #ffb6a3; }
+    progress { display: block; width: 100%; height: 5px; accent-color: #c6dd94; margin-top: 12px; }
+    footer { margin-top: 24px; }
+    @media (max-width: 540px) { body { padding: 20px 12px; } #viewport { height: 50vh; } }
+  </style>
+</head>
+<body>
+  <header><h1>Anime Upscale</h1><a href="index.html">All tools</a></header>
+  <main>
+    <div class="controls">
+      <button id="choose" hidden>Change image</button>
+      <fieldset id="settings" aria-label="Scale factor" hidden><label><input type="radio" name="scale" value="2">2×</label><label><input type="radio" name="scale" value="4" checked>4×</label></fieldset>
+      <button id="run" hidden>Upscale 4×</button>
+      <button id="view-toggle" hidden>100%</button>
+    </div>
+    <section id="drop-zone" aria-label="Image preview">
+      <div id="viewport">
+        <button id="empty">Choose, drop, or paste an image</button>
+        <div id="comparison" hidden>
+          <img id="original" alt="Original" draggable="false"><img id="result" alt="Upscaled" draggable="false" hidden>
+          <span id="before-label" class="image-label" hidden>Original</span><span id="after-label" class="image-label" hidden>Upscaled</span>
+          <div id="divider" role="slider" tabindex="0" aria-label="Before and after comparison" aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-valuetext="50% original" hidden></div>
+        </div>
+      </div>
+    </section>
+    <div class="info"><span id="filename"></span><span id="dimensions"></span></div>
+    <progress id="progress" max="100" value="0" aria-label="Processing progress" hidden></progress>
+    <p id="message" role="status" aria-live="polite"></p>
+    <input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+  </main>
+  <footer><a href="https://github.com/xinntao/Real-ESRGAN">Real-ESRGAN anime 6B</a>. Runs locally. First download: about 18 MB.</footer>
+  <script id="worker-source" type="text/plain">
+const modelSize = 17906556
+const modelHash = '2648cab4c4343541c1aa291c6754e9e8edbe7a813fffc2a677423dd12cb6b7f7'
+const modelSources = [
+  { name: 'ModelScope', url: 'https://modelscope.cn/models/deepghs/imgutils-models/resolve/master/real_esrgan/RealESRGAN_x4plus_anime_6B.onnx' },
+  { name: 'Hugging Face', url: 'https://huggingface.co/deepghs/imgutils-models/resolve/main/real_esrgan/RealESRGAN_x4plus_anime_6B.onnx' },
+]
+
+// Cancel other requests on the first successful response, without waiting for the full download.
+async function raceSources(sources, fetcher = fetch) {
+  const controllers = sources.map(() => new AbortController())
+  try {
+    const winner = await Promise.any(sources.map(async (source, index) => {
+      const timer = setTimeout(() => controllers[index].abort(), 20000)
+      const response = await fetcher(source.url, { signal: controllers[index].signal })
+        .finally(() => clearTimeout(timer))
+      if (!response.ok || !response.body) {
+        controllers[index].abort()
+        throw new Error(`${source.name}: HTTP ${response.status}`)
+      }
+      return { source, response, index }
+    }))
+    controllers.forEach((controller, index) => {
+      if (index !== winner.index) controller.abort()
+    })
+    return { ...winner, abort: () => controllers[winner.index].abort() }
+  } catch (error) {
+    controllers.forEach(controller => controller.abort())
+    throw error
+  }
+}
+
+function* tiles(width, height, size = 128, padding = 16) {
+  for (let y = 0; y < height; y += size) {
+    for (let x = 0; x < width; x += size) {
+      const left = Math.max(0, x - padding)
+      const top = Math.max(0, y - padding)
+      yield {
+        x, y, width: Math.min(size, width - x), height: Math.min(size, height - y),
+        left, top, inputWidth: Math.min(width, x + size + padding) - left,
+        inputHeight: Math.min(height, y + size + padding) - top,
+      }
+    }
+  }
+}
+
+function packTile(rgba, imageWidth, tile) {
+  const plane = tile.inputWidth * tile.inputHeight
+  const data = new Float32Array(plane * 3)
+  for (let y = 0; y < tile.inputHeight; y++) {
+    for (let x = 0; x < tile.inputWidth; x++) {
+      const src = ((tile.top + y) * imageWidth + tile.left + x) * 4
+      const dst = y * tile.inputWidth + x
+      for (let channel = 0; channel < 3; channel++) data[channel * plane + dst] = rgba[src + channel] / 255
+    }
+  }
+  return data
+}
+
+function unpackTile(data, tile) {
+  const inputWidth = tile.inputWidth * 4
+  const plane = inputWidth * tile.inputHeight * 4
+  const width = tile.width * 4
+  const height = tile.height * 4
+  const rgba = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const src = (y + (tile.y - tile.top) * 4) * inputWidth + x + (tile.x - tile.left) * 4
+      const dst = (y * width + x) * 4
+      for (let channel = 0; channel < 3; channel++) rgba[dst + channel] = Math.round(data[channel * plane + src] * 255)
+      rgba[dst + 3] = 255
+    }
+  }
+  return rgba
+}
+
+let session, ort, backend
+const report = (text, progress) => self.postMessage({ type: 'progress', text, progress })
+
+async function validateModel(buffer) {
+  if (buffer.byteLength !== modelSize) throw new Error('Incomplete model file')
+  const digest = await crypto.subtle.digest('SHA-256', buffer)
+  const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+  if (hash !== modelHash) throw new Error('Model checksum mismatch')
+  return buffer
+}
+
+async function loadModel() {
+  let cache
+  const cacheKey = `${modelSources[1].url}?sha256=${modelHash}`
+  try {
+    cache = await caches.open('anime-upscale-v1')
+    const saved = await cache.match(cacheKey)
+    if (saved) {
+      try { return await validateModel(await saved.arrayBuffer()) }
+      catch { await cache.delete(cacheKey) }
+    }
+  } catch { /* Allow downloading and inference even when private browsing disables the cache. */ }
+  const remaining = [...modelSources]
+  while (remaining.length) {
+    report('Downloading model…', 0)
+    let winner
+    try {
+      winner = await raceSources(remaining)
+      remaining.splice(remaining.indexOf(winner.source), 1)
+      const reader = winner.response.body.getReader()
+      const bytes = new Uint8Array(modelSize)
+      let received = 0
+      // Time out each read so a stalled source cannot block the download indefinitely.
+      while (true) {
+        let timer
+        const chunk = await Promise.race([
+          reader.read(),
+          new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Download timed out')), 30000) }),
+        ]).finally(() => clearTimeout(timer))
+        if (chunk.done) break
+        if (received + chunk.value.length > modelSize) throw new Error('Model size mismatch')
+        bytes.set(chunk.value, received)
+        received += chunk.value.length
+        report(`Downloading model… ${(received / 1e6).toFixed(1)} / 17.9 MB`, received / modelSize * 20)
+      }
+      const buffer = await validateModel(bytes.buffer)
+      try { await cache?.put(cacheKey, new Response(buffer)) } catch { /* A full cache does not prevent this run. */ }
+      return buffer
+    } catch (error) {
+      winner?.abort()
+      if (!winner || !remaining.length) throw new Error('Model download failed. Check your connection and try again.', { cause: error })
+    }
+  }
+}
+
+async function initialize() {
+  if (session) return
+  report('Preparing…', 0)
+  ort = await import('https://esm.sh/onnxruntime-web@1.23.2/webgpu?bundle')
+  ort.env.wasm.numThreads = 1
+  ort.env.wasm.wasmPaths = {
+    mjs: 'https://esm.sh/onnxruntime-web@1.23.2/dist/ort-wasm-simd-threaded.jsep.mjs?raw',
+    wasm: 'https://esm.sh/onnxruntime-web@1.23.2/dist/ort-wasm-simd-threaded.jsep.wasm',
+  }
+  const model = await loadModel()
+  report('Preparing…', 20)
+  if (navigator.gpu) {
+    try {
+      session = await ort.InferenceSession.create(model, { executionProviders: ['webgpu'] })
+      backend = 'WebGPU'
+    } catch { /* Fall back to the CPU if the GPU or an operator is unsupported. */ }
+  }
+  if (!session) {
+    session = await ort.InferenceSession.create(model, { executionProviders: ['wasm'] })
+    backend = 'CPU'
+  }
+}
+
+async function upscale({ pixels, width, height, scale }) {
+  await initialize()
+  const canvas = new OffscreenCanvas(width * scale, height * scale)
+  const context = canvas.getContext('2d')
+  context.imageSmoothingEnabled = true
+  context.imageSmoothingQuality = 'high'
+  const rgba = new Uint8ClampedArray(pixels)
+  const size = backend === 'WebGPU' ? 128 : 64
+  const total = Math.ceil(width / size) * Math.ceil(height / size)
+  const tileCanvas = new OffscreenCanvas(size * 4, size * 4)
+  let count = 0
+  for (const tile of tiles(width, height, size)) {
+    report(`Upscaling… ${backend}, tile ${count + 1} of ${total}`, 22 + count / total * 73)
+    const input = new ort.Tensor('float32', packTile(rgba, width, tile), [1, 3, tile.inputHeight, tile.inputWidth])
+    let outputs
+    try {
+      outputs = await session.run({ [session.inputNames[0]]: input })
+      const output = outputs[session.outputNames[0]]
+      if (output.dims[2] !== tile.inputHeight * 4 || output.dims[3] !== tile.inputWidth * 4) throw new Error('Unexpected model output dimensions')
+      const data = unpackTile(output.data, tile)
+      tileCanvas.width = tile.width * 4
+      tileCanvas.height = tile.height * 4
+      tileCanvas.getContext('2d').putImageData(new ImageData(data, tileCanvas.width, tileCanvas.height), 0, 0)
+      context.drawImage(tileCanvas, tile.x * scale, tile.y * scale, tile.width * scale, tile.height * scale)
+    } finally {
+      input.dispose()
+      if (outputs) Object.values(outputs).forEach(output => output.dispose())
+    }
+    count++
+  }
+  // Interpolate alpha separately to preserve translucent edges.
+  if (rgba.some((value, index) => index % 4 === 3 && value !== 255)) {
+    const mask = new OffscreenCanvas(width, height)
+    const maskData = new Uint8ClampedArray(rgba.length)
+    for (let i = 0; i < rgba.length; i += 4) {
+      maskData[i] = maskData[i + 1] = maskData[i + 2] = 255
+      maskData[i + 3] = rgba[i + 3]
+    }
+    mask.getContext('2d').putImageData(new ImageData(maskData, width, height), 0, 0)
+    context.globalCompositeOperation = 'destination-in'
+    context.drawImage(mask, 0, 0, canvas.width, canvas.height)
+  }
+  report('Saving PNG…', 97)
+  const blob = await canvas.convertToBlob({ type: 'image/png' })
+  self.postMessage({ type: 'done', blob, backend, width: canvas.width, height: canvas.height })
+}
+
+self.onmessage = async ({ data }) => {
+  try { await upscale(data) }
+  catch (error) {
+    try { await session?.release() } catch { /* Releasing the session may fail after device loss. */ }
+    session = null
+    self.postMessage({ type: 'error', message: `${error.message || error}. Try again, or use a smaller image.` })
+  }
+}
+  </script>
+  <script type="module">
+const $ = id => document.getElementById(id)
+let source, sourceURL, resultURL, worker
+let busy = false, loading = false, actual = false, generation = 0
+let outputWidth = 0, outputHeight = 0, resultScale = 0, split = 50
+const scale = () => Number(document.querySelector('input[name="scale"]:checked').value)
+const workerURL = URL.createObjectURL(new Blob([$('worker-source').textContent], { type: 'text/javascript' }))
+
+function message(text, error = false) {
+  $('message').textContent = text
+  $('message').classList.toggle('error', error)
+}
+function updateControls() {
+  $('choose').hidden = $('settings').hidden = $('run').hidden = !source
+  $('choose').disabled = $('settings').disabled = busy || loading
+  $('empty').disabled = loading
+  $('run').disabled = loading
+  $('run').textContent = busy ? 'Cancel' : resultURL && resultScale === scale() ? 'Download PNG' : `Upscale ${scale()}×`
+  $('progress').hidden = !busy
+  if (source) {
+    const width = outputWidth || source.width * scale()
+    const height = outputHeight || source.height * scale()
+    $('dimensions').textContent = `${source.width} × ${source.height} → ${width} × ${height}${resultURL ? ` (${resultScale}× preview)` : ''}`
+  }
+}
+function setBusy(value) {
+  busy = value
+  updateControls()
+}
+function setSplit(value) {
+  split = Math.max(0, Math.min(100, value))
+  $('comparison').style.setProperty('--split', `${split}%`)
+  $('divider').setAttribute('aria-valuenow', String(Math.round(split)))
+  $('divider').setAttribute('aria-valuetext', `${Math.round(split)}% original`)
+}
+function clearResult() {
+  if (resultURL) URL.revokeObjectURL(resultURL)
+  resultURL = null
+  $('result').removeAttribute('src')
+  $('result').hidden = $('divider').hidden = $('before-label').hidden = $('after-label').hidden = true
+  outputWidth = outputHeight = resultScale = 0
+  setSplit(50)
+  fit()
+}
+function fit() {
+  if (!source) return
+  const width = outputWidth || source.width
+  const height = outputHeight || source.height
+  const ratio = actual ? 1 : Math.min(1, ($('viewport').clientWidth - 44) / width, ($('viewport').clientHeight - 40) / height)
+  $('comparison').style.width = `${Math.max(1, width * ratio)}px`
+  $('comparison').style.height = `${Math.max(1, height * ratio)}px`
+  $('comparison').classList.toggle('actual', actual)
+  $('view-toggle').textContent = actual ? 'Fit to view' : '100%'
+  $('view-toggle').setAttribute('aria-pressed', String(actual))
+}
+async function selectFile(file) {
+  if (!file || busy) return
+  const token = ++generation
+  loading = true
+  updateControls()
+  message('Reading image…')
+  try {
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error('Choose a PNG, JPEG, or WebP image')
+    if (file.size > 40 * 1024 * 1024) throw new Error('Image exceeds 40 MB. Reduce the file size first.')
+    const bitmap = await createImageBitmap(file)
+    if (token !== generation) { bitmap.close(); return }
+    if (bitmap.width * bitmap.height > 4_000_000 || Math.max(bitmap.width, bitmap.height) > 2048) {
+      bitmap.close()
+      throw new Error('Use an image up to 4 megapixels and 2048 px on each side.')
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = bitmap.width
+    canvas.height = bitmap.height
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    context.drawImage(bitmap, 0, 0)
+    bitmap.close()
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
+    // Preview the decoded frame so it matches the pixels used for inference.
+    const preview = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+    if (token !== generation) return
+    if (!preview) throw new Error('Could not create image preview')
+    if (sourceURL) URL.revokeObjectURL(sourceURL)
+    source = { pixels: pixels.data, width: canvas.width, height: canvas.height, name: file.name || 'image.png' }
+    sourceURL = URL.createObjectURL(preview)
+    $('original').src = sourceURL
+    $('filename').textContent = source.name
+    $('filename').title = source.name
+    const focusWasEmpty = document.activeElement === $('empty')
+    $('empty').hidden = true
+    $('comparison').hidden = $('view-toggle').hidden = false
+    actual = false
+    clearResult()
+    message('')
+    loading = false
+    updateControls()
+    if (focusWasEmpty) $('run').focus()
+  } catch (error) { if (token === generation) message(error.message, true) }
+  finally { if (token === generation) { loading = false; updateControls() } }
+}
+
+$('choose').onclick = $('empty').onclick = () => $('file').click()
+$('file').onchange = () => { selectFile($('file').files[0]); $('file').value = '' }
+$('drop-zone').ondragover = event => { event.preventDefault(); if (!busy) $('drop-zone').classList.add('dragging') }
+$('drop-zone').ondragleave = event => {
+  if (!$('drop-zone').contains(event.relatedTarget)) $('drop-zone').classList.remove('dragging')
+}
+$('drop-zone').ondrop = event => { event.preventDefault(); $('drop-zone').classList.remove('dragging'); selectFile(event.dataTransfer.files[0]) }
+window.addEventListener('paste', event => {
+  const file = Array.from(event.clipboardData?.files || []).find(file => file.type.startsWith('image/'))
+  if (file) { event.preventDefault(); selectFile(file) }
+})
+$('settings').onchange = () => { updateControls(); message('') }
+$('view-toggle').onclick = () => { actual = !actual; fit() }
+new ResizeObserver(fit).observe($('viewport'))
+
+function dragDivider(event) {
+  const rect = $('comparison').getBoundingClientRect()
+  if (rect.width) setSplit((event.clientX - rect.left) / rect.width * 100)
+}
+$('divider').onpointerdown = event => {
+  if (!event.isPrimary || event.button !== 0) return
+  event.preventDefault()
+  $('divider').focus({ preventScroll: true })
+  $('divider').setPointerCapture(event.pointerId)
+  dragDivider(event)
+}
+$('divider').onpointermove = event => {
+  if ($('divider').hasPointerCapture(event.pointerId)) dragDivider(event)
+}
+$('divider').onpointerup = $('divider').onpointercancel = event => {
+  if ($('divider').hasPointerCapture(event.pointerId)) $('divider').releasePointerCapture(event.pointerId)
+}
+$('divider').onkeydown = event => {
+  const step = event.shiftKey ? 10 : 1
+  const values = { ArrowLeft: split - step, ArrowDown: split - step, ArrowRight: split + step, ArrowUp: split + step, Home: 0, End: 100 }
+  if (Object.hasOwn(values, event.key)) { event.preventDefault(); setSplit(values[event.key]) }
+}
+function cancel() {
+  worker?.terminate()
+  worker = null
+  setBusy(false)
+  message('Canceled')
+}
+window.addEventListener('pagehide', () => {
+  if (busy) cancel()
+  else { worker?.terminate(); worker = null }
+})
+window.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && busy) { event.preventDefault(); cancel() }
+})
+$('run').onclick = () => {
+  if (!source || loading) return
+  if (busy) { cancel(); return }
+  if (resultURL && resultScale === scale()) {
+    const link = document.createElement('a')
+    link.href = resultURL
+    const dot = source.name.lastIndexOf('.')
+    link.download = `${dot > 0 ? source.name.slice(0, dot) : source.name}-${resultScale}x.png`
+    document.body.append(link)
+    link.click()
+    link.remove()
+    return
+  }
+  setBusy(true)
+  $('progress').value = 0
+  message('Preparing…')
+  const selectedScale = scale()
+  try {
+    if (!window.isSecureContext) throw new Error('Open this tool over HTTPS or localhost.')
+    if (!window.OffscreenCanvas) throw new Error('This browser does not support OffscreenCanvas. Use a newer browser.')
+    worker ||= new Worker(workerURL, { type: 'module' })
+    worker.onmessage = ({ data }) => {
+      if (data.type === 'progress') {
+        message(data.text)
+        $('progress').value = data.progress
+      } else if (data.type === 'done') {
+        if (resultURL) URL.revokeObjectURL(resultURL)
+        resultURL = URL.createObjectURL(data.blob)
+        $('result').src = resultURL
+        outputWidth = data.width
+        outputHeight = data.height
+        resultScale = selectedScale
+        $('result').hidden = $('divider').hidden = $('before-label').hidden = $('after-label').hidden = false
+        setSplit(50)
+        setBusy(false)
+        fit()
+        message('Ready to download')
+      } else if (data.type === 'error') {
+        setBusy(false)
+        message(data.message, true)
+      }
+    }
+    worker.onerror = event => {
+      event.preventDefault()
+      worker?.terminate()
+      worker = null
+      setBusy(false)
+      message(`Processing failed: ${event.message || 'Could not load the runtime, or the device ran out of memory'}. Try again.`, true)
+    }
+    const pixels = source.pixels.slice().buffer
+    worker.postMessage({ pixels, width: source.width, height: source.height, scale: selectedScale }, [pixels])
+  } catch (error) { setBusy(false); message(error.message, true) }
+}
+  </script>
+</body>
+</html>
