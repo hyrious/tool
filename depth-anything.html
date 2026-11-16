@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Depth Anything</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="favicon.js"></script>
+  <script src="theme.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { max-width: 1000px; height: auto; margin: auto; padding: 32px 20px; font-family: system-ui, sans-serif; line-height: 1.5; }
+    header, nav { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+    header { margin-bottom: 24px; }
+    h1 { margin: 0; font-size: 22px; font-weight: 500; }
+    header a { margin-left: auto; font-size: 14px; }
+    button { font: inherit; color: inherit; cursor: pointer; background: var(--control); border: 1px solid transparent; border-radius: 3px; padding: 7px 12px; }
+    button:hover { border-color: currentColor; }
+    :focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    #stage { display: grid; place-items: center; min-height: 300px; height: 65vh; background: var(--control); }
+    #stage.dragging { outline: 2px dashed var(--link); outline-offset: 4px; }
+    #empty { width: 100%; height: 100%; background: transparent; border: 1px dashed currentColor; }
+    #empty span { display: block; font-size: 13px; margin-top: 8px; opacity: .65; }
+    #photo, #depth, #motion { grid-area: 1 / 1; display: block; max-width: 100%; max-height: 65vh; width: auto; height: auto; }
+    #motion { touch-action: none; cursor: grab; }
+    #motion:active { cursor: grabbing; }
+    nav { margin-top: 16px; }
+    #download { margin-left: auto; }
+    #message { font-size: 14px; min-height: 1.5em; margin: 12px 0; overflow-wrap: anywhere; }
+    #message.error { color: var(--red); }
+    progress { display: block; width: 100%; height: 4px; margin-top: 12px; }
+    footer { margin-top: 28px; font-size: 12px; opacity: .65; }
+    @media (max-width: 540px) { body { padding: 20px 12px; } #stage { height: 55vh; } #photo, #depth, #motion { max-height: 55vh; } }
+  </style>
+</head>
+<body>
+  <header><h1>Depth Anything</h1><a href="index.html">All tools</a></header>
+  <main>
+    <div id="stage" aria-label="Image preview">
+      <button id="empty">Choose a photo<span>Or drop or paste an image</span></button>
+      <img id="photo" alt="Selected photo" hidden>
+      <img id="depth" alt="Depth map: white is near, black is far" hidden>
+      <canvas id="motion" tabindex="0" role="img" aria-label="Photo with depth. Move your pointer, drag, or use arrow keys to change the viewpoint." hidden></canvas>
+    </div>
+    <nav aria-label="Image controls">
+      <button id="choose" hidden>Change photo</button>
+      <button id="cancel" hidden>Cancel</button>
+      <button id="retry" hidden>Try again</button>
+      <button id="toggle" aria-pressed="false" hidden>View depth map</button>
+      <a id="download" hidden>Download depth PNG</a>
+    </nav>
+    <progress id="progress" aria-label="Loading model" max="100" hidden></progress>
+    <p id="message" role="status"></p>
+    <input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+  </main>
+  <footer><a href="https://github.com/DepthAnything/Depth-Anything-V2">Depth Anything V2 Small</a>. Runs on your device. Model download: about 19–28 MB, cached for next time.</footer>
+  <script id="worker-source" type="text/plain">
+let estimator, RawImage, pipeline, backend
+const report = (text, progress) => self.postMessage({ type: 'progress', text, progress })
+
+async function initialize(cpu = false) {
+  if (!pipeline) {
+    report('Loading image tools…')
+    const library = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js')
+    ;({ RawImage, pipeline } = library)
+    library.env.allowLocalModels = false
+    library.env.backends.onnx.wasm.numThreads = 1
+  }
+  let device = 'wasm', dtype = 'q8'
+  if (!cpu && navigator.gpu) {
+    const adapter = await navigator.gpu.requestAdapter().catch(() => null)
+    if (adapter) {
+      device = 'webgpu'
+      dtype = adapter.features.has('shader-f16') ? 'q4f16' : 'q4'
+    }
+  }
+  backend = device === 'webgpu' ? 'WebGPU' : 'CPU'
+  report(`Preparing model… ${backend}`)
+  estimator = await pipeline('depth-estimation', 'onnx-community/depth-anything-v2-small', {
+    device, dtype,
+    progress_callback: event => {
+      if (event.status === 'progress') {
+        report(`Downloading ${event.file}… ${(event.loaded / 1e6).toFixed(1)} MB`, event.progress)
+      } else if (event.status === 'done') {
+        report(`Preparing model… ${backend}`)
+      }
+    },
+  })
+  estimator.processor.image_processor.do_resize = false
+}
+
+self.onmessage = async ({ data: { pixels, width, height } }) => {
+  try {
+    // Bound the longest edge and keep the model's 14-pixel patch alignment.
+    const scale = 518 / Math.max(width, height)
+    const inputWidth = Math.max(14, Math.round(width * scale / 14) * 14)
+    const inputHeight = Math.max(14, Math.round(height * scale / 14) * 14)
+    const estimate = async () => {
+      const input = await new RawImage(new Uint8ClampedArray(pixels), width, height, 4).resize(inputWidth, inputHeight)
+      report(`Estimating depth… ${backend}`)
+      return estimator(input)
+    }
+    let result
+    try {
+      if (!estimator) await initialize()
+      result = await estimate()
+    } catch (error) {
+      if (backend !== 'WebGPU') throw error
+      report('Switching to CPU…')
+      await estimator?.dispose().catch(() => {})
+      estimator = null
+      await initialize(true)
+      result = await estimate()
+    }
+    const depth = await result.depth.resize(width, height)
+    const rgba = depth.rgba().data
+    const canvas = new OffscreenCanvas(width, height)
+    canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0)
+    const blob = await canvas.convertToBlob({ type: 'image/png' })
+    result.predicted_depth.dispose()
+    self.postMessage({ type: 'done', blob })
+  } catch (error) {
+    self.postMessage({ type: 'error', message: error.message || String(error) })
+  }
+}
+  </script>
+  <script type="module">
+const $ = id => document.getElementById(id)
+const workerURL = URL.createObjectURL(new Blob([$('worker-source').textContent], { type: 'text/javascript' }))
+let worker, source, sourceURL, depthURL, renderer
+let generation = 0, busy = false, showDepth = false
+
+function message(text, error = false) {
+  $('message').textContent = text
+  $('message').classList.toggle('error', error)
+}
+function stop() {
+  generation++
+  worker?.terminate()
+  worker = null
+  busy = false
+  $('cancel').hidden = $('progress').hidden = true
+}
+function clearResult() {
+  renderer?.dispose()
+  renderer = null
+  if (depthURL) URL.revokeObjectURL(depthURL)
+  depthURL = null
+  $('depth').removeAttribute('src')
+  $('download').removeAttribute('href')
+  $('depth').hidden = $('motion').hidden = $('toggle').hidden = $('download').hidden = true
+  showDepth = false
+  $('toggle').setAttribute('aria-pressed', 'false')
+  $('toggle').textContent = 'View depth map'
+}
+async function selectFile(file) {
+  if (!file) return
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    message('Choose a PNG, JPEG, or WebP image.', true)
+    return
+  }
+  if (file.size > 40 * 1024 * 1024) {
+    message('Choose an image smaller than 40 MB.', true)
+    return
+  }
+  stop()
+  const token = generation
+  message('Reading photo…')
+  $('retry').hidden = true
+  try {
+    const bitmap = await createImageBitmap(file)
+    if (token !== generation) { bitmap.close(); return }
+    const ratio = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * ratio))
+    canvas.height = Math.max(1, Math.round(bitmap.height * ratio))
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    bitmap.close()
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+    if (token !== generation) return
+    if (!blob) throw new Error('Could not read this photo.')
+    clearResult()
+    if (sourceURL) URL.revokeObjectURL(sourceURL)
+    sourceURL = URL.createObjectURL(blob)
+    source = { pixels: context.getImageData(0, 0, canvas.width, canvas.height).data, width: canvas.width, height: canvas.height, name: file.name || 'photo' }
+    $('photo').src = sourceURL
+    $('empty').hidden = true
+    $('photo').hidden = $('choose').hidden = false
+    await $('photo').decode()
+    if (token !== generation) return
+    run()
+  } catch (error) {
+    if (token === generation) {
+      message(error.message, true)
+      $('retry').hidden = !source || !!depthURL
+    }
+  }
+}
+function fail(text) {
+  stop()
+  $('retry').hidden = false
+  message(text, true)
+}
+function run() {
+  if (!source || busy) return
+  clearResult()
+  $('photo').hidden = false
+  const token = generation
+  busy = true
+  $('retry').hidden = true
+  $('cancel').hidden = $('progress').hidden = false
+  $('progress').removeAttribute('value')
+  message('Preparing…')
+  try {
+    if (!isSecureContext) throw new Error('Open this page over HTTPS or localhost.')
+    worker ||= new Worker(workerURL, { type: 'module' })
+    worker.onmessage = async ({ data }) => {
+      if (token !== generation) return
+      if (data.type === 'progress') {
+        message(data.text)
+        if (Number.isFinite(data.progress)) $('progress').value = data.progress
+        else $('progress').removeAttribute('value')
+      } else if (data.type === 'error') {
+        fail(`Could not generate depth: ${data.message}`)
+      } else if (data.type === 'done') {
+        try {
+          depthURL = URL.createObjectURL(data.blob)
+          $('depth').src = depthURL
+          await $('depth').decode()
+          if (token !== generation) return
+          busy = false
+          $('cancel').hidden = $('progress').hidden = true
+          $('download').href = depthURL
+          $('download').download = `${source.name.replace(/\.[^.]+$/, '')}-depth.png`
+          $('download').hidden = false
+          $('photo').hidden = true
+          try {
+            renderer = createRenderer($('photo'), $('depth'))
+            $('motion').hidden = false
+            message('Move your pointer or drag the photo to explore its depth.')
+          } catch {
+            showDepth = true
+            $('depth').hidden = false
+            message('Depth map ready. White is near, black is far.')
+          }
+          $('toggle').hidden = false
+          updateView()
+        } catch (error) { if (token === generation) fail(error.message) }
+      }
+    }
+    worker.onerror = event => {
+      event.preventDefault()
+      if (token === generation) fail(`Could not load image tools: ${event.message || 'Check your connection and try again.'}`)
+    }
+    const pixels = source.pixels.slice().buffer
+    worker.postMessage({ pixels, width: source.width, height: source.height }, [pixels])
+  } catch (error) { fail(error.message) }
+}
+function updateView() {
+  $('depth').hidden = !showDepth
+  $('motion').hidden = showDepth || !renderer
+  $('photo').hidden = showDepth || !!renderer
+  $('toggle').textContent = showDepth ? renderer ? 'View photo in 3D' : 'View photo' : 'View depth map'
+  $('toggle').setAttribute('aria-pressed', String(showDepth))
+  message(showDepth ? 'White is near, black is far.' : renderer ? 'Move your pointer, drag, or use arrow keys to explore.' : 'Photo preview')
+}
+
+function createRenderer(photo, depth) {
+  const canvas = $('motion')
+  canvas.width = source.width
+  canvas.height = source.height
+  const gl = canvas.getContext('webgl', { alpha: false, antialias: true, depth: true })
+  if (!gl) throw new Error('WebGL unavailable')
+  const shaders = [], textures = []
+  const events = new AbortController()
+  let program, buffer, indexBuffer, frame = 0, disposed = false
+  const dispose = () => {
+    disposed = true
+    events.abort()
+    cancelAnimationFrame(frame)
+    textures.forEach(texture => gl.deleteTexture(texture))
+    shaders.forEach(shader => gl.deleteShader(shader))
+    if (buffer) gl.deleteBuffer(buffer)
+    if (indexBuffer) gl.deleteBuffer(indexBuffer)
+    if (program) gl.deleteProgram(program)
+  }
+  try {
+    const compile = (type, code) => {
+      const shader = gl.createShader(type)
+      shaders.push(shader)
+      gl.shaderSource(shader, code)
+      gl.compileShader(shader)
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader))
+      return shader
+    }
+    program = gl.createProgram()
+    gl.attachShader(program, compile(gl.VERTEX_SHADER, `
+      attribute vec3 position;
+      uniform vec2 offset;
+      varying vec2 uv;
+      void main() {
+        uv = position.xy;
+        vec2 point = uv + offset * (position.z - 0.5);
+        gl_Position = vec4((point - 0.5) * (2.0 / 0.94), 0.8 - 1.6 * position.z, 1.0);
+      }
+    `))
+    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, `
+      precision mediump float;
+      uniform sampler2D photo;
+      varying vec2 uv;
+      void main() { gl_FragColor = texture2D(photo, uv); }
+    `))
+    gl.linkProgram(program)
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program))
+    gl.useProgram(program)
+    // Move a connected surface forward instead of guessing texture coordinates
+    // backwards across depth edges. Near triangles cover far ones in the depth buffer.
+    const scale = Math.min(1, 255 / Math.max(source.width, source.height))
+    const columns = Math.max(1, Math.floor(source.width * scale))
+    const rows = Math.max(1, Math.floor(source.height * scale))
+    const samples = document.createElement('canvas')
+    samples.width = columns + 1
+    samples.height = rows + 1
+    const context = samples.getContext('2d')
+    context.drawImage(depth, 0, 0, samples.width, samples.height)
+    const depths = context.getImageData(0, 0, samples.width, samples.height).data
+    const vertices = new Float32Array((columns + 1) * (rows + 1) * 3)
+    const indices = new Uint16Array(columns * rows * 6)
+    let vertex = 0, index = 0
+    for (let row = 0; row <= rows; row++) {
+      for (let column = 0; column <= columns; column++) {
+        const point = row * (columns + 1) + column
+        vertices[vertex++] = column / columns
+        vertices[vertex++] = 1 - row / rows
+        vertices[vertex++] = depths[point * 4] / 255
+        if (row < rows && column < columns) {
+          const below = point + columns + 1
+          indices.set([point, below, point + 1, point + 1, below, below + 1], index)
+          index += 6
+        }
+      }
+    }
+    buffer = gl.createBuffer()
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW)
+    indexBuffer = gl.createBuffer()
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer)
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW)
+    const position = gl.getAttribLocation(program, 'position')
+    gl.enableVertexAttribArray(position)
+    gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 0, 0)
+    gl.enable(gl.DEPTH_TEST)
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
+    const texture = gl.createTexture()
+    textures.push(texture)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, photo)
+    gl.uniform1i(gl.getUniformLocation(program, 'photo'), 0)
+    const offset = gl.getUniformLocation(program, 'offset')
+    let x = 0, y = 0, targetX = 0, targetY = 0
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+    const draw = () => {
+      frame = 0
+      if (disposed) return
+      const speed = reducedMotion.matches ? 1 : .18
+      x += (targetX - x) * speed
+      y += (targetY - y) * speed
+      gl.viewport(0, 0, canvas.width, canvas.height)
+      gl.uniform2f(offset, x * .04 * Math.min(1, canvas.height / canvas.width), y * .04 * Math.min(1, canvas.width / canvas.height))
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+      gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0)
+      if (Math.abs(targetX - x) + Math.abs(targetY - y) > .001) frame = requestAnimationFrame(draw)
+    }
+    const move = (a, b) => {
+      targetX = Math.max(-1, Math.min(1, a))
+      targetY = Math.max(-1, Math.min(1, b))
+      if (!frame && !disposed) frame = requestAnimationFrame(draw)
+    }
+    canvas.onpointerdown = event => {
+      if (!event.isPrimary || event.button !== 0) return
+      canvas.setPointerCapture(event.pointerId)
+      canvas.focus({ preventScroll: true })
+    }
+    canvas.onpointermove = event => {
+      if (!event.isPrimary || event.pointerType === 'mouse' || !canvas.hasPointerCapture(event.pointerId)) return
+      const rect = canvas.getBoundingClientRect()
+      move((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2)
+    }
+    window.addEventListener('pointermove', event => {
+      if (!event.isPrimary || event.pointerType !== 'mouse') return
+      move(event.clientX / window.innerWidth * 2 - 1, 1 - event.clientY / window.innerHeight * 2)
+    }, { signal: events.signal })
+    document.documentElement.addEventListener('pointerleave', () => move(0, 0), { signal: events.signal })
+    window.addEventListener('blur', () => move(0, 0), { signal: events.signal })
+    canvas.onpointerup = canvas.onpointercancel = event => {
+      if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId)
+      if (event.pointerType !== 'mouse') move(0, 0)
+    }
+    canvas.onblur = () => move(0, 0)
+    canvas.onkeydown = event => {
+      const positions = { ArrowLeft: [targetX - .2, targetY], ArrowRight: [targetX + .2, targetY], ArrowUp: [targetX, targetY + .2], ArrowDown: [targetX, targetY - .2], Home: [0, 0] }
+      if (positions[event.key]) { event.preventDefault(); move(...positions[event.key]) }
+    }
+    draw()
+    return { dispose }
+  } catch (error) { dispose(); throw error }
+}
+
+$('empty').onclick = $('choose').onclick = () => $('file').click()
+$('file').onchange = () => { selectFile($('file').files[0]); $('file').value = '' }
+$('stage').ondragover = event => { event.preventDefault(); $('stage').classList.add('dragging') }
+$('stage').ondragleave = event => { if (!$('stage').contains(event.relatedTarget)) $('stage').classList.remove('dragging') }
+$('stage').ondrop = event => { event.preventDefault(); $('stage').classList.remove('dragging'); selectFile(event.dataTransfer.files[0]) }
+window.addEventListener('paste', event => {
+  const file = Array.from(event.clipboardData?.files || []).find(file => file.type.startsWith('image/'))
+  if (file) { event.preventDefault(); selectFile(file) }
+})
+$('toggle').onclick = () => { showDepth = !showDepth; updateView() }
+$('retry').onclick = run
+$('cancel').onclick = () => { stop(); $('retry').hidden = false; message('Canceled') }
+window.addEventListener('keydown', event => { if (event.key === 'Escape' && busy) $('cancel').click() })
+$('motion').addEventListener('webglcontextlost', event => {
+  event.preventDefault()
+  renderer?.dispose()
+  renderer = null
+  if (depthURL) { showDepth = true; updateView() }
+})
+window.addEventListener('pagehide', () => { if (busy) $('cancel').click(); else stop() })
+  </script>
+</body>
+</html>
