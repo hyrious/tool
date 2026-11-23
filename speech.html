@@ -39,6 +39,7 @@
     }
     .content {
       flex: 1;
+      min-height: 0;
       display: flex;
       flex-direction: column;
     }
@@ -50,6 +51,14 @@
       margin: .5rem 0;
       padding: .5rem;
       background-color: var(--control);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .item.interim {
+      opacity: .65;
+    }
+    button:disabled {
+      opacity: .5;
     }
     .input {
       display: flex;
@@ -75,90 +84,208 @@
 
   <section class="content">
     <div class="input">
-      <select id="$lang">
+      <select id="$lang" aria-label="Recognition language">
         <option value="zh-CN">Chinese</option>
         <option value="en-US">English</option>
       </select>
       <button class="flex-1" id="$btn">Start</button>
       <button id="$clear">Clear</button>
     </div>
-    <div id="$output" class="output"></div>
+    <div id="$output" class="output" role="region" aria-label="Transcript" tabindex="0"></div>
   </section>
 
   <script type="module">
-    try {
-      var SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
-      var recognition = new SpeechRecognition()
-    } catch (err) {
-      $not_supported.style.display = ''
-      throw err;
+    const $lang = document.getElementById('$lang')
+    const $btn = document.getElementById('$btn')
+    const $clear = document.getElementById('$clear')
+    const $output = document.getElementById('$output')
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    const errors = {
+      'not-allowed': 'Microphone access denied. Allow access in your browser settings, then try again.',
+      'service-not-allowed': 'Speech recognition service is unavailable in this browser.',
+      'audio-capture': 'Microphone unavailable. Check that it is connected and accessible.',
+      'language-not-supported': 'This language is not supported. Select another language.',
+      'network': 'Cannot reach the speech service. Check your connection.',
+      'no-speech': 'No speech detected.',
+      'aborted': 'Recognition was interrupted.',
     }
-    recognition.continuous = true
-    recognition.interimResults = true
+    let wanted = false
+    let session = null
+    let retryTimer
+    let retries = 0
 
-    var recognizing = false
-
-    function refresh() {
-      recognition.abort()
-      try { recognition.start() } catch (e) { console.error(e) }
+    function render() {
+      $btn.textContent = wanted ? 'Stop' : session ? 'Stopping…' : 'Start'
+      $btn.disabled = !SpeechRecognition || (!wanted && !!session)
+      $lang.disabled = wanted || !!session || !SpeechRecognition
     }
 
-    recognition.onstart = function startRecognition() {
-      console.log('Recognition start')
-      $btn.textContent = 'Stop'
+    function watch(current, delay, callback) {
+      clearTimeout(current.timer)
+      current.timer = setTimeout(() => {
+        if (session === current) callback()
+      }, delay)
     }
-    recognition.onerror = function recognitionError(event) {
-      console.log('Recognition error: ' + (event.message || event.error))
-      if (['no-speech', 'audio-capture', 'network', 'bad-grammar'].includes(event.error)) {
-        refresh()
+
+    function finish(current) {
+      if (session !== current) return
+      clearTimeout(current.timer)
+      session = null
+      // Keep unfinished text visible, but do not treat it as a final result.
+      for (const row of current.rows) {
+        if (row?.className === 'item interim') row.title = 'Unconfirmed: recognition ended before this result was finalized.'
       }
-    }
-    recognition.onend = function recognitionEnd() {
-      console.log('Recognition end')
-      $btn.textContent = 'Start'
-    }
-
-    recognition.onresult = function onResult(event) {
-      for (var i = event.resultIndex; i < event.results.length; ++i) {
-        var e = event.results[i]
-        append(e[0].transcript, e[0].confidence, e.isFinal)
+      if (!wanted) {
+        render()
+        return
       }
+      if (++retries > 5) {
+        wanted = false
+        render()
+        return
+      }
+      const delay = Math.min(500 * 2 ** (retries - 1), 8000)
+      render()
+      retryTimer = setTimeout(start, delay)
     }
 
-    $lang.value = navigator.language.includes('zh') ? 'zh-CN' : 'en-US'
-    $btn.onclick = function toggle() {
-      if (recognizing) {
-        recognizing = false
-        recognition.stop()
-      } else {
-        recognizing = true
+    function abort(current) {
+      // Normally wait for end; retire a stuck instance if the browser never sends it.
+      watch(current, 3000, () => finish(current))
+      try { current.recognition.abort() } catch { finish(current) }
+    }
+
+    function idleWatch(current) {
+      watch(current, 60000, () => {
+        current.error = 'No recognition results for 60 seconds.'
+        render()
+        abort(current)
+      })
+    }
+
+    function start() {
+      retryTimer = null
+      if (!wanted || session) return
+      const current = { recognition: null, rows: [], clearedThrough: 0, resultCount: 0, timer: null, error: '' }
+      session = current
+      render()
+      try {
+        const recognition = current.recognition = new SpeechRecognition()
         recognition.lang = $lang.value
+        recognition.continuous = true
+        recognition.interimResults = true
+        recognition.onstart = () => {
+          if (session !== current || !wanted || current.error) return
+          render()
+          idleWatch(current)
+        }
+        recognition.onresult = event => {
+          if (session !== current) return
+          retries = 0
+          const follow = $output.scrollHeight - $output.scrollTop - $output.clientHeight < 48
+          current.resultCount = event.results.length
+          // Results are indexed per session; interim entries can change or disappear.
+          for (let i = Math.max(event.resultIndex, current.clearedThrough); i < event.results.length; ++i) {
+            const result = event.results[i]
+            const text = result[0].transcript
+            let row = current.rows[i]
+            if (!text.trim()) {
+              row?.remove()
+              current.rows[i] = null
+              continue
+            }
+            if (!row) {
+              row = current.rows[i] = document.createElement('p')
+              // An earlier empty interim result may acquire text later.
+              const next = current.rows.slice(i + 1).find(Boolean)
+              $output.insertBefore(row, next || null)
+            }
+            row.className = result.isFinal ? 'item' : 'item interim'
+            row.textContent = text
+          }
+          for (let i = event.results.length; i < current.rows.length; ++i) current.rows[i]?.remove()
+          current.rows.length = event.results.length
+          if (follow) $output.scrollTop = $output.scrollHeight
+          if (wanted && !current.error) {
+            render()
+            idleWatch(current)
+          }
+        }
+        recognition.onerror = event => {
+          if (session !== current) return
+          // An abort during shutdown must not replace the original diagnostic.
+          if (event.error === 'aborted' && (!wanted || current.error)) return
+          current.error = errors[event.error] || `Speech recognition failed (${event.error}).`
+          if (!['no-speech', 'network'].includes(event.error)) wanted = false
+          render()
+          watch(current, 3000, () => abort(current))
+        }
+        recognition.onend = () => finish(current)
+        // A permission prompt may stay open; do not retry it automatically.
+        watch(current, 30000, () => {
+          wanted = false
+          current.error = 'Recognition did not start. Check microphone permission, then press Start.'
+          render()
+          abort(current)
+        })
         recognition.start()
+      } catch (error) {
+        wanted = false
+        current.error = `Could not start recognition: ${error.message}`
+        if (current.recognition) {
+          render()
+          abort(current)
+        } else {
+          finish(current)
+        }
       }
     }
 
-    var current
-    $clear.onclick = function clear() {
-      $output.innerHTML = ''
-      current = null
+    $lang.value = navigator.language.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'
+    $btn.onclick = () => {
+      if (wanted) {
+        wanted = false
+        clearTimeout(retryTimer)
+        if (session) {
+          const current = session
+          render()
+          watch(current, 5000, () => abort(current))
+          try { current.recognition.stop() } catch { abort(current) }
+        } else {
+          render()
+        }
+      } else if (!session) {
+        wanted = true
+        retries = 0
+        start()
+      }
     }
 
-    function append(text, confidence, isFinal) {
-      if (!current) {
-        current = document.createElement('p')
-        current.className = 'item'
-        $output.appendChild(current)
-      }
-      current.textContent = text
-      current.style.opacity = Math.min(confidence + 0.5, 1)
-      if (isFinal) {
-        current = null
+    $clear.onclick = () => {
+      $output.replaceChildren()
+      if (session) {
+        session.rows = []
+        // Ignore revisions to results already visible when Clear was pressed.
+        session.clearedThrough = session.resultCount
       }
     }
 
-    Object.assign(window, {
-      recognition
+    window.addEventListener('pagehide', () => {
+      wanted = false
+      clearTimeout(retryTimer)
+      if (session) {
+        const current = session
+        session = null
+        clearTimeout(current.timer)
+        try { current.recognition.abort() } catch {}
+      }
+      render()
     })
+
+    if (!SpeechRecognition) {
+      document.getElementById('$not_supported').style.display = ''
+      render()
+    }
   </script>
 </body>
 </html>
