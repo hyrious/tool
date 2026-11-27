@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<link rel="stylesheet" href="style.css">
+	<script src="favicon.js"></script>
+	<script src="theme.js"></script>
+	<title>Word Search</title>
+	<style>
+		.content {
+			display: grid;
+			grid-template-columns: auto 1fr;
+			grid-gap: 8px;
+			align-items: center;
+			font-family: monospace;
+			font-size: 18px;
+		}
+		.license {
+			margin: auto 5% 0;
+			padding: 2rem 0 1rem;
+			font-size: 0.8rem;
+		}
+		label:has(+output) {
+			align-self: start;
+		}
+		output {
+			padding: 1px 2px;
+			white-space: pre;
+		}
+	</style>
+</head>
+<body>
+	<h1 class="title">Word Search</h1>
+	<section class="content">
+		<label for="$input">Query</label>
+		<input id="$input" class="input" placeholder="Letters or * (each * matches 1 letter), e.g. h**e" autocomplete="off" spellcheck="false" autofocus disabled>
+		<label for="$output">Result</label>
+		<output id="$output">Loading...</output>
+	</section>
+
+	<footer class="license">
+		Word list from
+		<a href="https://github.com/dolph/dictionary" rel="noreferrer" target="_blank">dolph/dictionary (ENABLE1)</a>, sorted by frequency from
+		<a href="https://norvig.com/ngrams/" rel="noreferrer" target="_blank">Google Web Trillion Word Corpus (count_1w)</a>.
+	</footer>
+
+	<script type="module">
+		const byLength = new Map()
+		const data = await fetch('words.txt').then(r => r.text()).then(t => t.trimEnd().split('\n'))
+		for (const word of data) {
+			let list = byLength.get(word.length)
+			if (!list) {
+				list = []
+				byLength.set(word.length, list)
+			}
+			list.push(word)
+		}
+
+		$input.disabled = false
+		$output.value = ''
+		$input.oninput = function update() {
+			const text = this.value.trim().toLowerCase()
+			history.replaceState({ q: text }, "", text ? '?q=' + encodeURIComponent(text) : location.pathname)
+			if (!text) {
+				$output.value = 'Enter a query, e.g. h**e'
+				return
+			}
+			if (!/^[a-z*]+$/.test(text)) {
+				$output.value = 'Invalid query, e.g. h**e'
+				return
+			}
+
+			const list = byLength.get(text.length) || []
+			const matches = []
+			let total = 0
+			for (let i = 0; i < list.length; i++) {
+				const word = list[i]
+				if (match(word, text)) {
+					total++
+					if (matches.length < 100) {
+						matches.push(word)
+					}
+				}
+			}
+
+			if (total === 0) {
+				$output.value = '[NO MATCHES]'
+			} else if (total > 100) {
+				$output.value = matches.join('\n') + `\n[TRUNCATED] (100 / ${total})`
+			} else {
+				$output.value = matches.join('\n') + `\n[DONE] (${total})`
+			}
+		}
+
+		const query = new URL(location.href).searchParams
+		$input.value = query.get('q') || ''
+		$input.dispatchEvent(new InputEvent('input'))
+
+		function match(word, pattern) {
+			for (let i = 0; i < pattern.length; i++) {
+				const ch = pattern[i]
+				if (ch !== '*' && word[i] !== ch) {
+					return false
+				}
+			}
+			return true
+		}
+	</script>
+</body>
+</html>
