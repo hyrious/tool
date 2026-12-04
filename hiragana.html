@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-Hans-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="style.css">
+  <script src="favicon.js"></script>
+  <script src="theme.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/wanakana@5/wanakana.min.js"></script>
+  <title>Hiragana IME</title>
+  <style>
+    .workspace {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 0;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-family: monospace;
+      font-size: 14px;
+    }
+    .toolbar button,
+    .toolbar select {
+      background-color: var(--control);
+      color: var(--front);
+      border: 1px solid transparent;
+      padding: 6px 12px;
+      font-family: inherit;
+      font-size: inherit;
+      cursor: pointer;
+    }
+    .toolbar button:hover,
+    .toolbar select:hover {
+      border-color: var(--front);
+    }
+    .toolbar button:active {
+      opacity: 0.7;
+    }
+    .toolbar .status {
+      margin-left: auto;
+      opacity: 0.6;
+    }
+    .toolbar .copied {
+      color: var(--green);
+      opacity: 1;
+    }
+    textarea {
+      flex: 1;
+      width: 100%;
+      min-height: 240px;
+      padding: 16px;
+      background-color: var(--control);
+      color: var(--front);
+      caret-color: var(--front);
+      border: 1px solid transparent;
+      outline: none;
+      resize: vertical;
+      font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic", "Meiryo", system-ui, sans-serif;
+      font-size: 20px;
+      line-height: 1.7;
+    }
+    textarea:focus {
+      border-color: var(--front);
+    }
+    .tips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 20px;
+      font-family: monospace;
+      font-size: 13px;
+      opacity: 0.7;
+    }
+    .tips code {
+      background-color: var(--control);
+      padding: 1px 5px;
+    }
+    footer {
+      margin: 0 5%;
+      padding: 8px 0 16px;
+      font-size: 12px;
+      opacity: 0.6;
+    }
+  </style>
+</head>
+<body>
+  <h1 class="title">Hiragana IME</h1>
+  <section class="workspace">
+    <div class="toolbar">
+      <select id="$mode" aria-label="输入模式">
+        <option value="toHiragana" selected>平假名 (Hiragana)</option>
+        <option value="toKatakana">片假名 (Katakana)</option>
+        <option value="auto">混合 (大写=片假名)</option>
+      </select>
+      <button id="$copy" type="button">复制</button>
+      <button id="$clear" type="button">清空</button>
+      <span id="$status" class="status">0 字</span>
+    </div>
+    <textarea
+      id="$input"
+      lang="ja"
+      placeholder="直接输入罗马音，例如：konnnichiwa → こんにちは"
+      autocomplete="off"
+      autocorrect="off"
+      autocapitalize="off"
+      spellcheck="false"
+      autofocus
+    ></textarea>
+    <div class="tips">
+      <span>拨音: <code>nn</code> / <code>n'</code> → ん</span>
+      <span>促音: 双写辅音 <code>kitte</code> → きって</span>
+      <span>小假名: <code>x</code>/<code>l</code> 前缀 <code>xtu</code> → っ, <code>xa</code> → ぁ</span>
+      <span>标点: <code>-</code> → ー, <code>.</code> → 。, <code>,</code> → 、</span>
+    </div>
+  </section>
+  <footer>
+    Powered by <a href="https://github.com/WaniKani/WanaKana" rel="noreferrer" target="_blank">WanaKana</a>.
+  </footer>
+  <script>
+    const STORAGE_KEY = 'tool.hiragana'
+    const $input = document.getElementById('$input')
+    const $mode = document.getElementById('$mode')
+    const $copy = document.getElementById('$copy')
+    const $clear = document.getElementById('$clear')
+    const $status = document.getElementById('$status')
+
+    let copyTimer = null
+
+    function updateStatus() {
+      const len = [...$input.value].length
+      $status.textContent = `${len} 字`
+      $status.classList.remove('copied')
+    }
+
+    function saveDraft() {
+      localStorage.setItem(STORAGE_KEY, $input.value)
+      updateStatus()
+    }
+
+    function bindIME() {
+      try {
+        wanakana.unbind($input)
+      } catch {}
+      const mode = $mode.value
+      const IMEMode = mode === 'auto' ? true : mode
+      wanakana.bind($input, { IMEMode })
+    }
+
+    $input.value = localStorage.getItem(STORAGE_KEY) || ''
+    updateStatus()
+    bindIME()
+
+    $input.addEventListener('input', saveDraft)
+
+    $mode.addEventListener('change', () => {
+      bindIME()
+      $input.focus()
+    })
+
+    $copy.addEventListener('click', async () => {
+      if (!$input.value) return
+      try {
+        await navigator.clipboard.writeText($input.value)
+        clearTimeout(copyTimer)
+        $status.textContent = '已复制'
+        $status.classList.add('copied')
+        copyTimer = setTimeout(updateStatus, 1500)
+      } catch {
+        $input.select()
+        document.execCommand('copy')
+      }
+      $input.focus()
+    })
+
+    $clear.addEventListener('click', () => {
+      $input.value = ''
+      saveDraft()
+      $input.focus()
+    })
+  </script>
+</body>
+</html>
