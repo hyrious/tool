@@ -1,0 +1,1440 @@
+<!DOCTYPE html>
+<html lang="zh-Hans-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="style.css">
+  <script src="favicon.js"></script>
+  <script src="theme.js"></script>
+  <title>OGG Loop Tags</title>
+  <style>
+    :root {
+      --playhead: #ff4136;
+    }
+    main {
+      width: min(1100px, 90%);
+      margin: 0 auto;
+      padding-bottom: 4rem;
+    }
+    main > section {
+      margin-inline: 0;
+    }
+    .subtitle {
+      margin: -.75rem 0 1.5rem;
+      font-family: monospace;
+      font-size: 13px;
+      opacity: .6;
+    }
+    .drop {
+      position: relative;
+      display: grid;
+      place-items: center;
+      gap: .35rem;
+      min-height: 120px;
+      padding: 1.5rem;
+      border: 2px dashed var(--control);
+      text-align: center;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color .15s, background-color .15s;
+    }
+    .drop:hover, .drop.dragover {
+      border-color: var(--link);
+      background-color: var(--control);
+    }
+    .drop strong {
+      font-family: monospace;
+      font-weight: 600;
+    }
+    .drop span {
+      font-size: 13px;
+      opacity: .6;
+    }
+    .drop input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .drop:focus-within {
+      outline: 2px solid var(--link);
+      outline-offset: 2px;
+    }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .35rem 1.5rem;
+      padding: .75rem 1rem;
+      background-color: var(--control);
+      font-family: monospace;
+      font-size: 13px;
+      line-height: 1.7;
+    }
+    .meta b {
+      font-weight: 400;
+      opacity: .55;
+    }
+    .notice {
+      margin-top: .75rem;
+      padding: .6rem .8rem;
+      border-left: 3px solid var(--orange);
+      background-color: rgba(255, 133, 27, .08);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .notice[hidden] {
+      display: none;
+    }
+    .panel {
+      margin-top: 1rem;
+      padding: 1rem;
+      border: 1px solid var(--control);
+    }
+    .panel h2 {
+      margin: 0 0 .75rem;
+      font-family: monospace;
+      font-size: 14px;
+      font-weight: 500;
+      opacity: .55;
+      letter-spacing: .02em;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 190px;
+      background-color: var(--control);
+      cursor: crosshair;
+      touch-action: none;
+    }
+    .transport {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: .5rem;
+      margin-top: .65rem;
+      font-family: monospace;
+      font-size: 13px;
+    }
+    .transport .clock {
+      margin-left: auto;
+      opacity: .7;
+      font-variant-numeric: tabular-nums;
+    }
+    button {
+      padding: .4rem .8rem;
+      border: 1px solid var(--control);
+      background-color: var(--control);
+      color: var(--front);
+      font: inherit;
+      font-family: monospace;
+      font-size: 13px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button:hover:not(:disabled) {
+      border-color: var(--front);
+    }
+    button:active:not(:disabled) {
+      opacity: .7;
+    }
+    button:disabled {
+      opacity: .4;
+      cursor: default;
+    }
+    button.primary {
+      border-color: var(--link);
+      background-color: var(--link);
+      color: var(--back);
+    }
+    button.primary:hover:not(:disabled) {
+      border-color: var(--front);
+    }
+    .loop-grid {
+      display: grid;
+      grid-template-columns: max-content 9.5em 9.5em max-content;
+      align-items: center;
+      gap: .5rem 1rem;
+      font-family: monospace;
+      font-size: 13px;
+    }
+    .loop-grid .head {
+      opacity: .55;
+      font-size: 12px;
+    }
+    .loop-grid label {
+      display: contents;
+    }
+    .loop-grid input {
+      width: 100%;
+      box-sizing: border-box;
+      font-family: monospace;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+    .loop-grid .unit {
+      opacity: .55;
+    }
+    .loop-summary {
+      margin-top: .75rem;
+      font-family: monospace;
+      font-size: 13px;
+      line-height: 1.7;
+      opacity: .8;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: .5rem;
+      margin-top: 1rem;
+    }
+    .actions .spacer {
+      flex: 1;
+    }
+    #status {
+      min-height: 1.4em;
+      margin-top: .75rem;
+      font-family: monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+    }
+    #status.error { color: var(--red); }
+    #status.warn { color: var(--orange); }
+    #status.ok { color: var(--green); }
+    .notes {
+      margin-top: 2rem;
+      font-size: 13px;
+      line-height: 1.8;
+      opacity: .7;
+    }
+    .notes h2 {
+      margin: 0 0 .35rem;
+      font-family: monospace;
+      font-size: 14px;
+      font-weight: 500;
+      opacity: .75;
+    }
+    .notes ul {
+      margin: .25rem 0;
+      padding-left: 1.25rem;
+    }
+    .notes code {
+      padding: 0 .2em;
+      background-color: var(--control);
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-width: 620px) {
+      .loop-grid {
+        display: block;
+      }
+      .loop-grid .head {
+        display: none;
+      }
+      .loop-grid label {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: .35rem .6rem;
+        margin-bottom: .55rem;
+      }
+      .loop-grid label > span:first-child {
+        flex: 0 0 7.5em;
+      }
+      .loop-grid input {
+        width: 9em;
+      }
+      .loop-grid input.seconds,
+      .loop-grid .unit.seconds,
+      .loop-grid label > .unit:empty {
+        display: none;
+      }
+      .transport .clock {
+        flex-basis: 100%;
+        margin-left: 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <h1 class="title">OGG Loop Tags</h1>
+  <main>
+    <p class="subtitle">RPG Maker MV / MZ 循环点编辑器：写入 LOOPSTART / LOOPLENGTH，不重新编码音频。</p>
+
+    <label class="drop" id="drop">
+      <input id="file" type="file" accept=".ogg,.oga,.opus,audio/ogg,audio/vorbis,audio/opus">
+      <strong>拖入 OGG 文件，或点击选择</strong>
+      <span>仅支持 Ogg Vorbis 用于 RPG Maker；文件只在本地处理</span>
+    </label>
+
+    <section id="workspace" hidden>
+      <div class="meta" id="meta"></div>
+      <div class="notice" id="codecNotice" hidden></div>
+
+      <div class="panel">
+        <h2>循环区间</h2>
+        <canvas id="wave" aria-label="音频波形，点击定位播放头，拖动两侧把手调整循环点"></canvas>
+        <div class="transport">
+          <button id="play" disabled>播放</button>
+          <button id="seam" disabled>试听接缝</button>
+          <button id="stop" disabled>停止</button>
+          <label style="display:flex;align-items:center;gap:.35rem;margin-left:.35rem;white-space:nowrap">
+            <input id="loopPreview" type="checkbox" checked> 循环
+          </label>
+          <span class="clock" id="clock">0:00.000 / 0:00.000</span>
+        </div>
+        <div class="notice" id="previewNotice" hidden></div>
+      </div>
+
+      <div class="panel">
+        <h2>标签</h2>
+        <div class="loop-grid">
+          <span class="head">名称</span>
+          <span class="head">采样数</span>
+          <span class="head seconds">秒</span>
+          <span class="head"></span>
+
+          <label>
+            <span>LOOPSTART</span>
+            <input id="startSamples" type="number" min="0" step="1" inputmode="numeric">
+            <input id="startSeconds" class="seconds" type="number" min="0" step="0.001" inputmode="decimal">
+            <span class="unit seconds">s</span>
+          </label>
+
+          <label>
+            <span>LOOPLENGTH</span>
+            <input id="lengthSamples" type="number" min="1" step="1" inputmode="numeric">
+            <input id="lengthSeconds" class="seconds" type="number" min="0.001" step="0.001" inputmode="decimal">
+            <span class="unit seconds">s</span>
+          </label>
+
+          <label>
+            <span>循环终点</span>
+            <output id="endSamples">0</output>
+            <span class="unit">samples</span>
+            <span class="unit"></span>
+          </label>
+        </div>
+        <div class="loop-summary" id="loopSummary"></div>
+        <div class="actions">
+          <button id="startHere">起点 = 播放头</button>
+          <button id="endHere">终点 = 播放头</button>
+          <button id="whole">整曲循环 / 清除标签</button>
+        </div>
+      </div>
+
+      <div class="actions">
+        <span class="spacer"></span>
+        <button id="download" class="primary" disabled>下载带标签的 OGG</button>
+      </div>
+      <div id="status" role="status" aria-live="polite"></div>
+    </section>
+
+    <div class="notes">
+      <h2>RPG Maker 说明</h2>
+      <ul>
+        <li>MV / MZ 只读取 <code>LOOPSTART</code> 和 <code>LOOPLENGTH</code>，且要求大写；<code>LOOPLENGTH</code> 是循环段长度，不是终点。</li>
+        <li>数值单位是采样数，按文件自身采样率计算。例如 48 kHz 下 1 秒 = 48000。</li>
+        <li>只有 <b>Ogg Vorbis</b> 原生支持。Ogg Opus 需要插件，工具会提示但仍可写入标签。</li>
+        <li>标签写入只重排 Ogg 头部，不会重新编码音频；下载后的音频数据与原始文件一致。</li>
+        <li>试听使用 Web Audio。Safari 18.4 以下不支持 Ogg Vorbis 解码，仍可写入标签。</li>
+        <li>首次使用需要联网从 CDN 加载 <code>taglib-ts</code>；音频不会上传。</li>
+      </ul>
+    </div>
+  </main>
+
+  <script type="module">
+    const TAGLIB_URL = 'https://esm.sh/@dantheman827/taglib-ts@0.1.5/fileRef.js'
+    const $ = (id) => document.getElementById(id)
+    const els = {
+      drop: $('drop'),
+      file: $('file'),
+      workspace: $('workspace'),
+      meta: $('meta'),
+      codecNotice: $('codecNotice'),
+      canvas: $('wave'),
+      play: $('play'),
+      seam: $('seam'),
+      stop: $('stop'),
+      loopPreview: $('loopPreview'),
+      clock: $('clock'),
+      previewNotice: $('previewNotice'),
+      startSamples: $('startSamples'),
+      startSeconds: $('startSeconds'),
+      lengthSamples: $('lengthSamples'),
+      lengthSeconds: $('lengthSeconds'),
+      endSamples: $('endSamples'),
+      loopSummary: $('loopSummary'),
+      startHere: $('startHere'),
+      endHere: $('endHere'),
+      whole: $('whole'),
+      download: $('download'),
+      status: $('status'),
+    }
+    const ctx2d = els.canvas.getContext('2d')
+
+    let FileRefPromise = null
+    function loadTaglib() {
+      if (!FileRefPromise) {
+        FileRefPromise = import(TAGLIB_URL).then((mod) => mod.FileRef).catch((error) => {
+          FileRefPromise = null
+          throw error
+        })
+      }
+      return FileRefPromise
+    }
+
+    let loadToken = 0
+    let decodeToken = 0
+    let playToken = 0
+    let file = null
+    let bytes = null
+    let info = null
+    let codec = 'unknown'
+    let sampleRate = 0
+    let channels = 0
+    let totalSamples = 0
+    let duration = 0
+    let loopStart = 0
+    let loopLength = 0
+    let existingTags = null
+    let audioCtx = null
+    let audioBuffer = null
+    let decodePromise = null
+    let decodeError = null
+    let peaks = null
+    let peaksKey = ''
+    let source = null
+    let playing = false
+    let playhead = 0
+    let startedAt = 0
+    let startOffset = 0
+    let raf = 0
+    let drag = null
+    let hover = null
+    let loadFailed = false
+
+    // -------------------------------------------------------------------------
+    // Ogg parsing helpers
+    // -------------------------------------------------------------------------
+
+    const u32 = (view, offset) => view.getUint32(offset, true)
+    const i64 = (view, offset) => view.getBigInt64(offset, true)
+    const str = (data, offset, length) => {
+      let s = ''
+      for (let i = 0; i < length && offset + i < data.length; i++) {
+        s += String.fromCharCode(data[offset + i])
+      }
+      return s
+    }
+    const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
+
+    function parsePages(data) {
+      const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
+      const pages = []
+      let offset = 0
+      while (offset + 27 <= data.length) {
+        if (str(data, offset, 4) !== 'OggS' || data[offset + 4] !== 0) break
+        const flags = data[offset + 5]
+        const granuleBig = i64(view, offset + 6)
+        const granule = granuleBig >= 0n && granuleBig <= BigInt(Number.MAX_SAFE_INTEGER)
+          ? Number(granuleBig)
+          : -1
+        const serial = u32(view, offset + 14)
+        const seq = u32(view, offset + 18)
+        const nseg = data[offset + 26]
+        const tableEnd = offset + 27 + nseg
+        if (tableEnd > data.length) throw new Error('Truncated Ogg page')
+        let bodyLength = 0
+        for (let i = 0; i < nseg; i++) bodyLength += data[offset + 27 + i]
+        const end = tableEnd + bodyLength
+        if (end > data.length) throw new Error('Truncated Ogg page')
+        pages.push({
+          offset, flags, granule, serial, seq,
+          segmentCount: nseg,
+          segmentTable: offset + 27,
+          bodyOffset: tableEnd,
+          bodyLength,
+          end,
+        })
+        offset = end
+      }
+      if (!pages.length) throw new Error('Not an Ogg stream')
+      return pages
+    }
+
+    function inspectOgg(data) {
+      const pages = parsePages(data)
+      const first = pages[0]
+      const head = data.subarray(first.bodyOffset, Math.min(first.bodyOffset + 64, data.length))
+      const headView = new DataView(head.buffer, head.byteOffset, head.byteLength)
+      let codec = 'unknown'
+      let codecLabel = 'Unknown'
+      let sampleRate = 0
+      let channels = 0
+
+      if (head[0] === 1 && str(head, 1, 6) === 'vorbis') {
+        codec = 'vorbis'
+        codecLabel = 'Ogg Vorbis'
+        channels = head[11] || 0
+        sampleRate = u32(headView, 12)
+      } else if (str(head, 0, 8) === 'OpusHead') {
+        codec = 'opus'
+        codecLabel = 'Ogg Opus'
+        channels = head[9] || 0
+        // Opus always decodes at 48 kHz; loop positions are in 48 kHz samples.
+        sampleRate = 48000
+      } else if (head[0] === 0x7f && str(head, 1, 4) === 'FLAC') {
+        codec = 'flac'
+        codecLabel = 'Ogg FLAC'
+      } else if (str(head, 0, 8) === 'Speex   ') {
+        codec = 'speex'
+        codecLabel = 'Ogg Speex'
+        if (head.length >= 40) sampleRate = u32(headView, 36)
+        if (head.length >= 52) channels = u32(headView, 48)
+      }
+
+      let totalSamples = 0
+      for (let i = pages.length - 1; i >= 0; i--) {
+        if (pages[i].granule >= 0) {
+          totalSamples = pages[i].granule
+          break
+        }
+      }
+
+      return { pages, codec, codecLabel, sampleRate, channels, totalSamples }
+    }
+
+    // Find the page where the Vorbis/Opus comment packet starts. RPG Maker's
+    // parser only scans that page (and stops at the first non-header page), so
+    // LOOPSTART/LOOPLENGTH must live in this page's portion of the packet.
+    function findCommentPage(pages, data) {
+      for (const page of pages) {
+        let pos = page.bodyOffset
+        let packetStart = (page.flags & 1) === 0
+        for (let i = 0; i < page.segmentCount; i++) {
+          const seg = data[page.segmentTable + i]
+          if (packetStart) {
+            if (data[pos] === 3 && str(data, pos + 1, 6) === 'vorbis') {
+              return page
+            }
+            if (str(data, pos, 8) === 'OpusTags') {
+              return page
+            }
+          }
+          pos += seg
+          packetStart = seg < 255
+        }
+      }
+      return null
+    }
+
+    function containsAscii(data, page, needle) {
+      const bytes = new TextEncoder().encode(needle)
+      const start = page.bodyOffset
+      const end = page.bodyOffset + page.bodyLength
+      outer:
+      for (let i = start; i <= end - bytes.length; i++) {
+        for (let j = 0; j < bytes.length; j++) {
+          if (data[i + j] !== bytes[j]) continue outer
+        }
+        return true
+      }
+      return false
+    }
+
+    // -------------------------------------------------------------------------
+    // Formatting
+    // -------------------------------------------------------------------------
+
+    function formatTime(value) {
+      if (!Number.isFinite(value)) return '0:00.000'
+      const sign = value < 0 ? '-' : ''
+      value = Math.abs(value)
+      const minutes = Math.floor(value / 60)
+      const seconds = value - minutes * 60
+      return sign + minutes + ':' + seconds.toFixed(3).padStart(6, '0')
+    }
+
+    function formatSamples(value) {
+      return Number(value).toLocaleString('en-US')
+    }
+
+    function formatSecondsInput(value) {
+      return String(Math.round(value * 1e6) / 1e6)
+    }
+
+    function formatBytes(value) {
+      if (value < 1024) return value + ' B'
+      if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' KB'
+      return (value / 1024 / 1024).toFixed(2) + ' MB'
+    }
+
+    function setStatus(text, kind = '') {
+      els.status.textContent = text
+      els.status.className = kind
+    }
+
+    // -------------------------------------------------------------------------
+    // UI state
+    // -------------------------------------------------------------------------
+
+    function loopEnd() {
+      return loopStart + loopLength
+    }
+
+    function isWholeFile() {
+      return totalSamples > 0 && loopStart === 0 && loopLength === totalSamples
+    }
+
+    function setLoopStart(value) {
+      if (!totalSamples) return
+      const end = Math.min(totalSamples, loopStart + loopLength)
+      loopStart = clamp(Math.round(value), 0, Math.max(0, totalSamples - 1))
+      loopLength = Math.max(1, end - loopStart)
+      if (loopStart + loopLength > totalSamples) {
+        loopLength = totalSamples - loopStart
+      }
+    }
+
+    function setLoopEnd(value) {
+      if (!totalSamples) return
+      const end = clamp(Math.round(value), loopStart + 1, totalSamples)
+      loopLength = end - loopStart
+    }
+
+    function setRange(start, length) {
+      if (!totalSamples) return
+      loopStart = clamp(Math.round(start), 0, Math.max(0, totalSamples - 1))
+      loopLength = clamp(Math.round(length), 1, totalSamples - loopStart)
+    }
+
+    function updateLoopUI(skip) {
+      const start = loopStart
+      const length = loopLength
+      const end = loopEnd()
+      if (skip !== els.startSamples) els.startSamples.value = start
+      if (skip !== els.startSeconds) els.startSeconds.value = formatSecondsInput(start / sampleRate)
+      if (skip !== els.lengthSamples) els.lengthSamples.value = length
+      if (skip !== els.lengthSeconds) els.lengthSeconds.value = formatSecondsInput(length / sampleRate)
+      els.endSamples.textContent = formatSamples(end)
+      els.loopSummary.textContent =
+        formatTime(start / sampleRate) + '  →  ' + formatTime(end / sampleRate) +
+        '   (' + formatSecondsInput(length / sampleRate) + ' s, ' + formatSamples(length) + ' samples)' +
+        (isWholeFile() ? '   [整曲循环，下载时清除标签]' : '')
+      els.download.disabled = !bytes
+      els.play.disabled = !bytes
+      els.seam.disabled = !bytes
+      els.stop.disabled = !playing && !bytes
+      syncSourceLoop()
+      draw()
+    }
+
+    function renderMeta() {
+      const tagText = existingTags
+        ? (existingTags.start != null ? 'LOOPSTART=' + existingTags.start : 'LOOPSTART=—') +
+          '  ' +
+          (existingTags.length != null ? 'LOOPLENGTH=' + existingTags.length : 'LOOPLENGTH=—')
+        : '无'
+      els.meta.innerHTML = ''
+      const add = (label, value) => {
+        const span = document.createElement('span')
+        const b = document.createElement('b')
+        b.textContent = label
+        span.append(b, ' ', String(value))
+        els.meta.append(span)
+      }
+      add('文件', file.name)
+      add('编码', info?.codecLabel ?? codec)
+      add('采样率', sampleRate ? sampleRate + ' Hz' : '—')
+      add('声道', channels || '—')
+      add('时长', duration ? formatTime(duration) : '—')
+      add('总采样数', totalSamples ? formatSamples(totalSamples) : '—')
+      add('现有标签', tagText)
+      els.clock.textContent = formatTime(playhead) + ' / ' + formatTime(duration)
+    }
+
+    function showCodecNotice() {
+      if (codec === 'vorbis') {
+        els.codecNotice.hidden = true
+        return
+      }
+      els.codecNotice.hidden = false
+      if (codec === 'opus') {
+        els.codecNotice.textContent = '这是 Ogg Opus。RPG Maker MV/MZ 原生不读取 Opus 的循环标签，需要额外插件；标签仍会写入，但游戏内不会生效。'
+      } else {
+        els.codecNotice.textContent = '这不是 Ogg Vorbis。RPG Maker MV/MZ 原生只支持 Ogg Vorbis；标签仍可写入，但不保证游戏读取。'
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Waveform
+    // -------------------------------------------------------------------------
+
+    function canvasSize() {
+      const rect = els.canvas.getBoundingClientRect()
+      return { width: Math.max(1, rect.width), height: Math.max(1, rect.height) }
+    }
+
+    function resizeCanvas() {
+      const { width, height } = canvasSize()
+      const dpr = window.devicePixelRatio || 1
+      const pixelWidth = Math.max(1, Math.round(width * dpr))
+      const pixelHeight = Math.max(1, Math.round(height * dpr))
+      if (els.canvas.width !== pixelWidth || els.canvas.height !== pixelHeight) {
+        els.canvas.width = pixelWidth
+        els.canvas.height = pixelHeight
+      }
+      draw()
+    }
+
+    function computePeaks(width) {
+      if (!audioBuffer) return null
+      const key = audioBuffer.length + ':' + width
+      if (peaks && peaksKey === key) return peaks
+      const count = Math.max(1, Math.round(width))
+      const result = new Float32Array(count)
+      const channelsData = []
+      for (let c = 0; c < Math.min(2, audioBuffer.numberOfChannels); c++) {
+        channelsData.push(audioBuffer.getChannelData(c))
+      }
+      if (!channelsData.length) return null
+      const length = channelsData[0].length
+      const step = length / count
+      const stride = Math.max(1, Math.floor(step / 16))
+      for (let x = 0; x < count; x++) {
+        const start = Math.floor(x * step)
+        const end = Math.min(length, Math.floor((x + 1) * step))
+        let max = 0
+        for (let i = start; i < end; i += stride) {
+          for (const data of channelsData) {
+            const v = Math.abs(data[i])
+            if (v > max) max = v
+          }
+        }
+        result[x] = max
+      }
+      peaks = result
+      peaksKey = key
+      return result
+    }
+
+    function themeColors() {
+      const style = getComputedStyle(document.documentElement)
+      return {
+        front: style.getPropertyValue('--front').trim() || '#000',
+        link: style.getPropertyValue('--link').trim() || '#0074d9',
+        orange: style.getPropertyValue('--orange').trim() || '#ff851b',
+      }
+    }
+
+    function draw() {
+      const { width, height } = canvasSize()
+      const dpr = window.devicePixelRatio || 1
+      if (els.canvas.width !== Math.round(width * dpr) || els.canvas.height !== Math.round(height * dpr)) {
+        els.canvas.width = Math.round(width * dpr)
+        els.canvas.height = Math.round(height * dpr)
+      }
+      ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx2d.clearRect(0, 0, width, height)
+      ctx2d.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--control').trim() || 'rgba(128,128,128,.2)'
+      ctx2d.fillRect(0, 0, width, height)
+
+      const colors = themeColors()
+      const mid = height / 2
+      ctx2d.strokeStyle = colors.front
+      ctx2d.globalAlpha = 0.12
+      ctx2d.beginPath()
+      ctx2d.moveTo(0, mid + 0.5)
+      ctx2d.lineTo(width, mid + 0.5)
+      ctx2d.stroke()
+      ctx2d.globalAlpha = 1
+
+      if (!bytes) {
+        drawHint(loadFailed ? '加载失败' : file ? '正在读取…' : '选择一个 Ogg 文件', colors.front)
+        return
+      }
+      if (!audioBuffer) {
+        drawHint(decodeError ? '无法解码预览（仍可写入标签）' : '正在解码波形…', colors.front)
+        drawLoopOverlay(width, height, colors)
+        return
+      }
+
+      const bars = computePeaks(width)
+      if (!bars) return
+      let maxPeak = 0
+      for (let i = 0; i < bars.length; i++) if (bars[i] > maxPeak) maxPeak = bars[i]
+      const scale = maxPeak > 0 ? (height * 0.42) / maxPeak : 0
+      ctx2d.fillStyle = colors.front
+      ctx2d.globalAlpha = 0.55
+      for (let x = 0; x < bars.length; x++) {
+        const h = Math.max(0.5, bars[x] * scale)
+        ctx2d.fillRect(x, mid - h, 1, h * 2)
+      }
+      ctx2d.globalAlpha = 1
+
+      drawLoopOverlay(width, height, colors)
+
+      const px = (playhead / duration) * width
+      if (Number.isFinite(px)) {
+        ctx2d.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--playhead').trim() || '#ff4136'
+        ctx2d.lineWidth = 1.5
+        ctx2d.beginPath()
+        ctx2d.moveTo(clamp(px, 0, width), 0)
+        ctx2d.lineTo(clamp(px, 0, width), height)
+        ctx2d.stroke()
+      }
+    }
+
+    function drawHint(text, color) {
+      const { width, height } = canvasSize()
+      ctx2d.fillStyle = color
+      ctx2d.globalAlpha = 0.6
+      ctx2d.font = '12px monospace'
+      ctx2d.textAlign = 'center'
+      ctx2d.textBaseline = 'middle'
+      ctx2d.fillText(text, width / 2, height / 2)
+      ctx2d.textAlign = 'start'
+      ctx2d.globalAlpha = 1
+    }
+
+    function drawLoopOverlay(width, height, colors) {
+      if (!totalSamples) return
+      const x1 = (loopStart / totalSamples) * width
+      const x2 = (loopEnd() / totalSamples) * width
+      ctx2d.globalAlpha = 0.14
+      ctx2d.fillStyle = colors.link
+      ctx2d.fillRect(x1, 0, Math.max(1, x2 - x1), height)
+      ctx2d.globalAlpha = 1
+      ctx2d.strokeStyle = colors.link
+      ctx2d.lineWidth = 1
+      ctx2d.beginPath()
+      ctx2d.moveTo(x1 + 0.5, 0)
+      ctx2d.lineTo(x1 + 0.5, height)
+      ctx2d.moveTo(x2 - 0.5, 0)
+      ctx2d.lineTo(x2 - 0.5, height)
+      ctx2d.stroke()
+
+      ctx2d.fillStyle = colors.link
+      ctx2d.fillRect(x1 - 3, 0, 6, 9)
+      ctx2d.fillRect(x1 - 3, height - 9, 6, 9)
+      ctx2d.fillRect(x2 - 3, 0, 6, 9)
+      ctx2d.fillRect(x2 - 3, height - 9, 6, 9)
+    }
+
+    // -------------------------------------------------------------------------
+    // Decoding / playback
+    // -------------------------------------------------------------------------
+
+    function getAudioContext() {
+      if (!audioCtx) audioCtx = new AudioContext()
+      return audioCtx
+    }
+
+    function decodeAudio() {
+      if (audioBuffer) return Promise.resolve(audioBuffer)
+      if (decodeError) return Promise.reject(decodeError)
+      if (decodePromise) return decodePromise
+      const token = decodeToken
+      const promise = (async () => {
+        const ctx = getAudioContext()
+        const copy = bytes.slice().buffer
+        const decoded = await ctx.decodeAudioData(copy)
+        if (token === decodeToken) {
+          audioBuffer = decoded
+          peaks = null
+          peaksKey = ''
+        }
+        return decoded
+      })()
+      decodePromise = promise
+      promise.catch((error) => {
+        if (token === decodeToken && decodePromise === promise) {
+          decodeError = error
+          decodePromise = null
+        }
+      })
+      return promise
+    }
+
+    function sourceLoopBounds() {
+      const start = clamp(loopStart / sampleRate, 0, Math.max(0, audioBuffer?.duration ?? duration))
+      const end = clamp(loopEnd() / sampleRate, start, Math.max(start, audioBuffer?.duration ?? duration))
+      return { start, end }
+    }
+
+    function syncSourceLoop() {
+      if (!source || !audioBuffer) return
+      const bounds = sourceLoopBounds()
+      source.loop = els.loopPreview.checked && bounds.end > bounds.start
+      source.loopStart = bounds.start
+      source.loopEnd = bounds.end
+    }
+
+    function currentPosition() {
+      if (!playing || !audioBuffer) return clamp(playhead, 0, duration)
+      let pos = startOffset + (audioCtx.currentTime - startedAt)
+      const bounds = sourceLoopBounds()
+      if (source?.loop && bounds.end > bounds.start) {
+        if (pos >= bounds.end) {
+          if (pos >= bounds.start) {
+            pos = bounds.start + ((pos - bounds.start) % (bounds.end - bounds.start))
+          }
+        }
+      }
+      return clamp(pos, 0, audioBuffer.duration)
+    }
+
+    function stopSource() {
+      cancelAnimationFrame(raf)
+      raf = 0
+      if (source) {
+        source.onended = null
+        try { source.stop() } catch {}
+        source.disconnect()
+        source = null
+      }
+    }
+
+    async function startPlayback(offset = playhead) {
+      if (!bytes) return
+      const token = ++playToken
+      if (!audioBuffer && decodeError) {
+        // Safari may refuse to decode before a user gesture. Retry on Play.
+        decodeError = null
+        decodePromise = null
+      }
+      try {
+        if (!audioBuffer) await decodeAudio()
+        if (token !== playToken) return
+        els.previewNotice.hidden = true
+      } catch (error) {
+        if (token === playToken) {
+          decodeError = error
+          setStatus('无法解码试听：' + (error.message || error) + '。仍可写入标签。', 'warn')
+          draw()
+        }
+        return
+      }
+      try {
+        const ctx = getAudioContext()
+        await ctx.resume()
+        if (token !== playToken) return
+        stopSource()
+
+        const bounds = sourceLoopBounds()
+        const loop = els.loopPreview.checked && bounds.end > bounds.start
+        let startAt = clamp(offset, 0, audioBuffer.duration)
+        if (loop && startAt >= bounds.end) startAt = bounds.start
+        if (!loop && startAt >= audioBuffer.duration - 0.001) startAt = 0
+
+        const node = ctx.createBufferSource()
+        node.buffer = audioBuffer
+        node.loop = loop
+        node.loopStart = bounds.start
+        node.loopEnd = bounds.end
+        node.connect(ctx.destination)
+        source = node
+        const when = ctx.currentTime + 0.03
+        node.start(when, startAt)
+        playing = true
+        startedAt = when
+        startOffset = startAt
+        playhead = startAt
+        els.play.textContent = '暂停'
+        els.stop.disabled = false
+        node.onended = () => {
+          if (source !== node) return
+          playing = false
+          source = null
+          playhead = clamp(playhead, 0, audioBuffer.duration)
+          els.play.textContent = '播放'
+          updateClock()
+          draw()
+        }
+        updateClock()
+        draw()
+        cancelAnimationFrame(raf)
+        raf = requestAnimationFrame(tick)
+      } catch (error) {
+        if (token === playToken) {
+          setStatus('无法开始播放：' + (error.message || error), 'error')
+        }
+      }
+    }
+
+    function pausePlayback() {
+      if (!playing) return
+      playToken++
+      playhead = currentPosition()
+      stopSource()
+      playing = false
+      els.play.textContent = '播放'
+      updateClock()
+      draw()
+    }
+
+    function stopPlayback(reset = false) {
+      playToken++
+      stopSource()
+      playing = false
+      els.play.textContent = '播放'
+      if (reset) playhead = 0
+      updateClock()
+      draw()
+    }
+
+    function tick() {
+      if (!playing) return
+      playhead = currentPosition()
+      updateClock()
+      draw()
+      raf = requestAnimationFrame(tick)
+    }
+
+    function updateClock() {
+      els.clock.textContent = formatTime(playhead) + ' / ' + formatTime(duration)
+    }
+
+    function seekTo(seconds) {
+      playhead = clamp(seconds, 0, audioBuffer?.duration ?? duration)
+      updateClock()
+      draw()
+      if (playing) void startPlayback(playhead)
+    }
+
+    // -------------------------------------------------------------------------
+    // File loading
+    // -------------------------------------------------------------------------
+
+    async function openFile(selected) {
+      if (!selected) return
+      const token = ++loadToken
+      decodeToken++
+      playToken++
+      stopSource()
+      playing = false
+      els.play.textContent = '播放'
+      audioBuffer = null
+      decodePromise = null
+      decodeError = null
+      peaks = null
+      peaksKey = ''
+      file = selected
+      bytes = null
+      info = null
+      codec = 'unknown'
+      sampleRate = 0
+      channels = 0
+      totalSamples = 0
+      duration = 0
+      loopStart = 0
+      loopLength = 0
+      existingTags = null
+      playhead = 0
+      drag = null
+      loadFailed = false
+      els.workspace.hidden = false
+      els.play.disabled = true
+      els.seam.disabled = true
+      els.stop.disabled = true
+      els.download.disabled = true
+      els.codecNotice.hidden = true
+      els.previewNotice.hidden = true
+      els.startSamples.value = ''
+      els.startSeconds.value = ''
+      els.lengthSamples.value = ''
+      els.lengthSeconds.value = ''
+      els.endSamples.textContent = '0'
+      els.loopSummary.textContent = ''
+      updateClock()
+      renderMeta()
+      setStatus('读取文件…')
+      resizeCanvas()
+
+      try {
+        const buffer = new Uint8Array(await selected.arrayBuffer())
+        if (token !== loadToken) return
+        if (buffer.length < 4 || str(buffer, 0, 4) !== 'OggS') {
+          throw new Error('不是 Ogg 文件（找不到 OggS 标记）')
+        }
+        bytes = buffer
+        info = inspectOgg(buffer)
+        codec = info.codec
+        sampleRate = info.sampleRate
+        channels = info.channels
+        totalSamples = info.totalSamples
+
+        const FileRef = await loadTaglib()
+        if (token !== loadToken) return
+        const ref = await FileRef.fromByteArray(buffer)
+        if (!ref.isValid) throw new Error('taglib-ts 无法解析这个 Ogg 文件')
+        const props = ref.properties()
+        const ap = ref.audioProperties()
+        if (!sampleRate) sampleRate = ap?.sampleRate || 0
+        if (!channels) channels = ap?.channels || 0
+        if (!totalSamples && ap?.lengthInMilliseconds) {
+          totalSamples = Math.round(ap.lengthInMilliseconds * sampleRate / 1000)
+        }
+        if (!sampleRate) throw new Error('无法确定采样率')
+        if (!totalSamples) throw new Error('无法确定音频总采样数')
+        duration = totalSamples / sampleRate
+        codec = info.codec
+        info.sampleRate = sampleRate
+        info.channels = channels
+        info.totalSamples = totalSamples
+
+        const numberProp = (key) => {
+          const values = props.get(key)
+          if (!values || values.length === 0) return null
+          const value = Number(values[0])
+          return Number.isFinite(value) && value >= 0 ? Math.floor(value) : null
+        }
+        const tagStart = numberProp('LOOPSTART')
+        const tagLength = numberProp('LOOPLENGTH')
+        existingTags = { start: tagStart, length: tagLength }
+
+        let warning = ''
+        if (tagStart != null && tagLength != null && tagLength > 0) {
+          loopStart = clamp(tagStart, 0, Math.max(0, totalSamples - 1))
+          loopLength = clamp(tagLength, 1, totalSamples - loopStart)
+          if (loopStart !== tagStart || loopLength !== tagLength) {
+            warning = '已有循环点超出音频长度，已按文件长度收窄。'
+          }
+        } else {
+          loopStart = 0
+          loopLength = totalSamples
+          if (tagStart != null || tagLength != null) {
+            warning = '已有标签不完整（需要同时有 LOOPSTART 和 LOOPLENGTH），已重置为整曲循环。'
+          }
+        }
+
+        renderMeta()
+        showCodecNotice()
+        updateLoopUI()
+        els.play.disabled = false
+        els.seam.disabled = false
+        els.stop.disabled = false
+        els.download.disabled = false
+        setStatus('已加载。可以试听、拖动循环把手，或直接修改数值。', 'ok')
+        if (warning) setStatus(warning, 'warn')
+        if (codec !== 'vorbis') {
+          setStatus((warning ? warning + '\n' : '') + '注意：RPG Maker MV/MZ 原生只读取 Ogg Vorbis 的循环标签。', 'warn')
+        }
+        resizeCanvas()
+        updateClock()
+
+        els.previewNotice.hidden = true
+        decodeAudio().then(() => {
+          if (token !== loadToken) return
+          els.previewNotice.hidden = true
+          draw()
+        }).catch((error) => {
+          if (token !== loadToken) return
+          decodeError = error
+          els.previewNotice.hidden = false
+          els.previewNotice.textContent = '预览不可用：' + (error.message || error) + '。仍可写入标签。'
+          draw()
+        })
+      } catch (error) {
+        if (token !== loadToken) return
+        bytes = null
+        loadFailed = true
+        els.download.disabled = true
+        els.play.disabled = true
+        els.seam.disabled = true
+        els.stop.disabled = true
+        setStatus('加载失败：' + (error.message || error), 'error')
+        els.workspace.hidden = false
+        renderMeta()
+        draw()
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Writing
+    // -------------------------------------------------------------------------
+
+    async function buildOutput(spec) {
+      const source = bytes
+      const FileRef = await loadTaglib()
+      const ref = await FileRef.fromByteArray(source)
+      if (!ref.isValid) throw new Error('taglib-ts 无法解析原文件')
+      const tag = ref.tag()
+      if (!tag) throw new Error('这个文件没有可写的标签区')
+      if (spec.whole) {
+        tag.removeField('LOOPSTART')
+        tag.removeField('LOOPLENGTH')
+      } else {
+        tag.addField('LOOPSTART', String(spec.start), true)
+        tag.addField('LOOPLENGTH', String(spec.length), true)
+      }
+      const saved = await ref.save()
+      if (!saved) throw new Error('写入标签失败')
+      const stream = ref.file().stream()
+      const byteVector = stream.data()
+      const output = byteVector.data ?? byteVector
+      if (!(output instanceof Uint8Array) || output.length === 0) {
+        throw new Error('无法读取写入后的数据')
+      }
+      return output
+    }
+
+    async function verifyOutput(output, spec) {
+      const FileRef = await loadTaglib()
+      const ref = await FileRef.fromByteArray(output)
+      if (!ref.isValid) throw new Error('写入后的 Ogg 无法解析')
+      const props = ref.properties()
+      const values = (key) => props.get(key)?.[0] ?? null
+      if (spec.whole) {
+        if (values('LOOPSTART') != null || values('LOOPLENGTH') != null) {
+          throw new Error('清除标签失败')
+        }
+      } else {
+        if (values('LOOPSTART') !== String(spec.start) || values('LOOPLENGTH') !== String(spec.length)) {
+          throw new Error('写入后的标签校验失败')
+        }
+      }
+      const check = inspectOgg(output)
+      const commentPage = findCommentPage(check.pages, output)
+      let placementWarning = ''
+      if (!spec.whole && commentPage) {
+        const hasStart = containsAscii(output, commentPage, 'LOOPSTART=')
+        const hasLength = containsAscii(output, commentPage, 'LOOPLENGTH=')
+        if (!hasStart || !hasLength) {
+          placementWarning = '提示：LOOP 标签不在 comment header 的第一页，RPG Maker 的解析器可能读不到。'
+        }
+      }
+      return { placementWarning, pages: check.pages.length }
+    }
+
+    async function downloadOutput() {
+      if (!bytes) return
+      const token = loadToken
+      const sourceFile = file
+      const sourceTotal = totalSamples
+      const sourceCodec = codec
+      const sourceCodecLabel = info?.codecLabel ?? codec
+      const spec = {
+        whole: isWholeFile(),
+        start: loopStart,
+        length: loopLength,
+      }
+      if (!spec.whole) {
+        if (spec.start < 0 || spec.length <= 0 || spec.start + spec.length > sourceTotal) {
+          setStatus('循环区间无效，请检查 LOOPSTART / LOOPLENGTH。', 'error')
+          return
+        }
+      }
+      els.download.disabled = true
+      setStatus('正在写入标签…')
+      try {
+        const output = await buildOutput(spec)
+        const check = await verifyOutput(output, spec)
+        if (token !== loadToken) return
+        const blob = new Blob([output], { type: 'audio/ogg' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = /\.(ogg|oga|opus|ogx)$/i.test(sourceFile.name) ? sourceFile.name : sourceFile.name.replace(/\.[^.]+$/, '') + '.ogg'
+        document.body.append(a)
+        a.click()
+        a.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 30000)
+        let message = '完成：' + formatBytes(output.length) + '，已开始下载。'
+        if (spec.whole) message += ' 已清除循环标签（整曲循环）。'
+        if (check.placementWarning) message += '\n' + check.placementWarning
+        if (sourceCodec !== 'vorbis') message += '\n注意：这是 ' + sourceCodecLabel + '，RPG Maker 原生不会读取它的循环标签。'
+        setStatus(message, check.placementWarning || sourceCodec !== 'vorbis' ? 'warn' : 'ok')
+      } catch (error) {
+        setStatus('写入失败：' + (error.message || error), 'error')
+      } finally {
+        els.download.disabled = !bytes
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Events
+    // -------------------------------------------------------------------------
+
+    function numberValue(input, fallback) {
+      const value = input.value.trim()
+      if (value === '') return fallback
+      const number = Number(value)
+      return Number.isFinite(number) ? number : fallback
+    }
+
+    els.startSamples.addEventListener('input', () => {
+      if (!totalSamples) return
+      setLoopStart(numberValue(els.startSamples, loopStart))
+      updateLoopUI(els.startSamples)
+    })
+    els.startSamples.addEventListener('change', () => {
+      if (!totalSamples) return
+      setLoopStart(numberValue(els.startSamples, loopStart))
+      updateLoopUI()
+    })
+    els.startSeconds.addEventListener('input', () => {
+      if (!totalSamples) return
+      setLoopStart(numberValue(els.startSeconds, loopStart / sampleRate) * sampleRate)
+      updateLoopUI(els.startSeconds)
+    })
+    els.startSeconds.addEventListener('change', () => {
+      if (!totalSamples) return
+      setLoopStart(numberValue(els.startSeconds, loopStart / sampleRate) * sampleRate)
+      updateLoopUI()
+    })
+    els.lengthSamples.addEventListener('input', () => {
+      if (!totalSamples) return
+      setRange(loopStart, numberValue(els.lengthSamples, loopLength))
+      updateLoopUI(els.lengthSamples)
+    })
+    els.lengthSamples.addEventListener('change', () => {
+      if (!totalSamples) return
+      setRange(loopStart, numberValue(els.lengthSamples, loopLength))
+      updateLoopUI()
+    })
+    els.lengthSeconds.addEventListener('input', () => {
+      if (!totalSamples) return
+      setRange(loopStart, numberValue(els.lengthSeconds, loopLength / sampleRate) * sampleRate)
+      updateLoopUI(els.lengthSeconds)
+    })
+    els.lengthSeconds.addEventListener('change', () => {
+      if (!totalSamples) return
+      setRange(loopStart, numberValue(els.lengthSeconds, loopLength / sampleRate) * sampleRate)
+      updateLoopUI()
+    })
+
+    els.startHere.addEventListener('click', () => {
+      if (!totalSamples) return
+      setLoopStart(Math.round(playhead * sampleRate))
+      updateLoopUI()
+    })
+    els.endHere.addEventListener('click', () => {
+      if (!totalSamples) return
+      const end = Math.round(playhead * sampleRate)
+      if (end <= loopStart) {
+        setStatus('播放头必须在 LOOPSTART 之后。', 'warn')
+        return
+      }
+      setLoopEnd(end)
+      updateLoopUI()
+    })
+    els.whole.addEventListener('click', () => {
+      if (!totalSamples) return
+      loopStart = 0
+      loopLength = totalSamples
+      updateLoopUI()
+      setStatus('已设为整曲循环；下载时会清除 LOOPSTART / LOOPLENGTH。', '')
+    })
+
+    els.play.addEventListener('click', () => {
+      if (playing) pausePlayback()
+      else void startPlayback(playhead)
+    })
+    els.stop.addEventListener('click', () => {
+      stopPlayback(true)
+    })
+    els.seam.addEventListener('click', () => {
+      if (!totalSamples) return
+      els.loopPreview.checked = true
+      const start = loopStart / sampleRate
+      const end = loopEnd() / sampleRate
+      const from = Math.max(start, end - Math.min(2, Math.max(0.05, (end - start) / 2)))
+      void startPlayback(from)
+    })
+    els.loopPreview.addEventListener('change', () => {
+      syncSourceLoop()
+      if (playing && !els.loopPreview.checked) {
+        playhead = currentPosition()
+      }
+      updateLoopUI()
+    })
+    els.download.addEventListener('click', () => void downloadOutput())
+
+    els.file.addEventListener('change', () => {
+      const selected = els.file.files?.[0]
+      els.file.value = ''
+      if (selected) void openFile(selected)
+    })
+
+    for (const event of ['dragenter', 'dragover']) {
+      els.drop.addEventListener(event, (e) => {
+        e.preventDefault()
+        els.drop.classList.add('dragover')
+      })
+    }
+    for (const event of ['dragleave', 'drop']) {
+      els.drop.addEventListener(event, (e) => {
+        e.preventDefault()
+        els.drop.classList.remove('dragover')
+      })
+    }
+    els.drop.addEventListener('drop', (e) => {
+      const selected = e.dataTransfer?.files?.[0]
+      if (selected) void openFile(selected)
+    })
+
+    // Waveform pointer interaction
+    function pointerX(event) {
+      const rect = els.canvas.getBoundingClientRect()
+      return clamp(event.clientX - rect.left, 0, rect.width)
+    }
+
+    function xToSample(x) {
+      const width = els.canvas.getBoundingClientRect().width
+      return Math.round(clamp(x / Math.max(1, width), 0, 1) * totalSamples)
+    }
+
+    function hitTest(x) {
+      if (!totalSamples) return 'seek'
+      const width = els.canvas.getBoundingClientRect().width
+      const x1 = (loopStart / totalSamples) * width
+      const x2 = (loopEnd() / totalSamples) * width
+      if (Math.abs(x - x1) <= 8) return 'start'
+      if (Math.abs(x - x2) <= 8) return 'end'
+      return 'seek'
+    }
+
+    els.canvas.addEventListener('pointerdown', (event) => {
+      if (!bytes) return
+      els.canvas.setPointerCapture(event.pointerId)
+      const x = pointerX(event)
+      drag = hitTest(x)
+      if (drag === 'seek') seekTo(xToSample(x) / sampleRate)
+      else if (drag === 'start') { setLoopStart(xToSample(x)); updateLoopUI() }
+      else { setLoopEnd(xToSample(x)); updateLoopUI() }
+    })
+    els.canvas.addEventListener('pointermove', (event) => {
+      if (!bytes) return
+      const x = pointerX(event)
+      if (drag) {
+        if (drag === 'seek') seekTo(xToSample(x) / sampleRate)
+        else if (drag === 'start') { setLoopStart(xToSample(x)); updateLoopUI() }
+        else { setLoopEnd(xToSample(x)); updateLoopUI() }
+        return
+      }
+      hover = hitTest(x)
+      els.canvas.style.cursor = hover === 'seek' ? 'crosshair' : 'ew-resize'
+    })
+    els.canvas.addEventListener('pointerup', (event) => {
+      if (drag && els.canvas.hasPointerCapture(event.pointerId)) {
+        els.canvas.releasePointerCapture(event.pointerId)
+      }
+      drag = null
+    })
+    els.canvas.addEventListener('pointercancel', () => { drag = null })
+
+    // Redraw when layout / theme changes
+    new ResizeObserver(() => {
+      if (!els.workspace.hidden) resizeCanvas()
+    }).observe(els.canvas)
+    const darkQuery = matchMedia('(prefers-color-scheme: dark)')
+    darkQuery.addEventListener?.('change', () => setTimeout(draw, 0))
+  </script>
+</body>
+</html>
