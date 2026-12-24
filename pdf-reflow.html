@@ -1,0 +1,1113 @@
+<!DOCTYPE html>
+<html lang="zh-Hans-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>PDF Reflow</title>
+  <meta name="viewport" content="width=device-width">
+  <link rel="stylesheet" href="style.css">
+  <script src="favicon.js"></script>
+  <script src="theme.js"></script>
+  <style>
+    body { display: block; height: auto; transition: none }
+    section { max-width: 680px; margin: 0 auto; padding: 0 20px 32px; box-sizing: content-box }
+    header, #drop, nav:not([hidden]) {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header { padding: 32px 0 18px; border-bottom: 1px solid var(--control) }
+    .title { margin: 0; padding: 0; font-size: clamp(20px, 4vw, 26px) }
+    #drop, button {
+      position: relative;
+      background: var(--control);
+      color: inherit;
+      border: none;
+      border-radius: 8px;
+      min-height: 44px;
+      padding: 0 14px;
+      cursor: pointer;
+    }
+    #example {
+      margin-left: auto;
+      font-size: 14px;
+      background: none;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      padding: 0 6px;
+    }
+    #drop {
+      justify-content: center;
+      height: 150px;
+      margin: 20px 0;
+      background: transparent;
+      border: 2px dashed var(--control);
+      gap: 8px;
+    }
+    #drop.compact { height: auto; font-size: 14px }
+    #drop.compact span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+    #drop svg { flex-shrink: 0 }
+    #drop:focus-within, button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px }
+    @media (hover: hover) {
+      #drop:hover, button:enabled:hover { background: color-mix(in srgb, currentColor 15%, transparent) }
+    }
+    #drop:active, button:enabled:active { transform: translateY(1px) }
+    #file { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100% }
+    .drag::after {
+      content: "Drop a PDF or image here";
+      position: fixed;
+      inset: 12px;
+      display: grid;
+      place-items: center;
+      background: var(--back);
+      opacity: .95;
+      border: 2px dashed;
+      pointer-events: none;
+      z-index: 1;
+    }
+    #sample, #message { margin: 20px 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere }
+    #sample { opacity: .72 }
+    #sample a { color: inherit; text-underline-offset: 3px }
+    #message:empty { display: none }
+    canvas { display: block; width: 100% }
+    #theme, #picker button { min-width: 44px; padding: 0; background: none }
+    #theme { font-size: 24px }
+    #picker {
+      position: fixed;
+      inset: 80px max(8px, (100vw - 680px) / 2) auto auto;
+      margin: 0;
+      padding: 5px;
+      border: 1px solid var(--control);
+      border-radius: 12px;
+      background: var(--back);
+      color: var(--front);
+      box-shadow: 0 4px 20px #0002;
+    }
+    #picker:popover-open { display: flex }
+    #picker button::before {
+      content: "A";
+      display: block;
+      margin: auto;
+      width: 30px;
+      line-height: 30px;
+      border-radius: 50%;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: serif;
+      box-shadow: inset 0 0 0 1px #8886;
+    }
+    #picker button[aria-pressed=true]::before { outline: 2px solid var(--front); outline-offset: 2px }
+    #picker button:hover::before { transform: scale(1.08) }
+    html { overflow-anchor: none }
+    .sheet { min-height: 48px; padding-block: 6px; box-sizing: border-box }
+    .sheet:empty::before {
+      content: "Page " attr(data-page);
+      display: block;
+      text-align: center;
+      opacity: .55;
+      padding: 30px 0;
+    }
+    canvas[role=button] { cursor: zoom-in }
+    #viewer {
+      width: min(94vw, 1100px);
+      padding: 0;
+      border: none;
+      border-radius: 10px;
+      background: var(--back);
+      color: var(--front);
+    }
+    #viewer::backdrop { background: #0009 }
+    #viewer footer { display: flex; justify-content: center; gap: 8px; padding: 10px }
+    #pane { max-height: 75dvh; overflow: auto; overscroll-behavior: contain }
+    html:has(#viewer[open]) { overflow: hidden }
+    nav {
+      position: sticky;
+      bottom: 0;
+      padding: 10px 0 max(10px, env(safe-area-inset-bottom));
+      background: var(--back);
+      border-top: 1px solid var(--control);
+      font-variant-numeric: tabular-nums;
+    }
+    button { min-width: 64px; font-size: 20px }
+    button:disabled { opacity: .35; cursor: default }
+    @media (max-width: 480px) {
+      section { padding: 0 16px 16px }
+      header { padding: 16px 0 }
+      #drop { padding: 0 10px }
+      #drop svg { display: none }
+      #picker { top: 64px }
+    }
+  </style>
+</head>
+<body>
+  <section>
+    <header>
+      <h1 class="title">PDF Reflow</h1>
+      <button id="example">Example</button>
+      <button id="theme" popovertarget="picker" aria-label="Paper theme">◐</button>
+      <div id="picker" popover role="group" aria-label="Paper theme"></div>
+    </header>
+    <label id="drop">
+      <input id="file" type="file" accept="application/pdf,.pdf,image/*">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+        <path d="M3 19V5h7l2 3h9v3M3 19l3-8h16l-3 8z"/>
+      </svg>
+      <span id="name">Drop a PDF or image here</span>
+    </label>
+    <p id="sample" hidden><a id="paper" href="https://mozilla.github.io/pdf.js/web/compressed.tracemonkey-pldi-09.pdf">Trace-based Just-in-Time Type Specialization for Dynamic Languages</a> (2009)</p>
+    <p id="message" role="status"></p>
+    <div id="output"></div>
+    <nav id="pages" hidden>
+      <button id="prev" aria-label="Previous page">←</button>
+      <span id="page" aria-live="polite"></span>
+      <button id="next" aria-label="Next page">→</button>
+    </nav>
+  </section>
+  <dialog id="viewer" aria-label="Enlarged view">
+    <div id="pane"></div>
+    <footer>
+      <button id="smaller" aria-label="Zoom out">−</button>
+      <button id="larger" aria-label="Zoom in">+</button>
+      <button id="close" aria-label="Close" autofocus>×</button>
+    </footer>
+  </dialog>
+
+  <script type="module">
+    const $ = id => document.getElementById(id)
+    const output = $('output')
+    let pdf, loader, bitmap, revision = 0
+    const library = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/'
+
+    const themes = [
+      ['Auto'], ['White', '#ffffff', '#202020'], ['Book', '#f5efdf', '#382f25'],
+      ['Celadon', '#e3ede6', '#253a32'], ['Dusk', '#282624', '#d8cebc'], ['Black', '#111111', '#dcdcdc']
+    ]
+    const system = window.matchMedia('(prefers-color-scheme: dark)')
+    const picker = $('picker')
+    let choice = 0, inkColor
+    try {
+      const saved = localStorage.getItem('pdf-reflow-theme')
+      choice = Math.max(0, themes.findIndex(([name]) => name === saved))
+    } catch {}
+
+    function tint(c) {
+      const ctx = c.getContext('2d')
+      ctx.globalCompositeOperation = 'source-in'
+      ctx.fillStyle = inkColor
+      ctx.fillRect(0, 0, c.width, c.height)
+      ctx.globalCompositeOperation = 'source-over'
+    }
+
+    function applyTheme() {
+      const [, paper, ink] = themes[choice || (system.matches ? 5 : 1)]
+      document.body.style.setProperty('--back', paper)
+      document.body.style.setProperty('--front', ink)
+      inkColor = ink
+      for (const c of output.querySelectorAll('canvas')) if (!c.photo) tint(c)
+      for (const [i, button] of Array.from(picker.children).entries()) {
+        button.setAttribute('aria-pressed', String(i === choice))
+      }
+      $('theme').title = 'Paper: ' + themes[choice][0]
+    }
+
+    for (const [i, [name, paper, ink]] of themes.entries()) {
+      const button = document.createElement('button')
+      button.title = name
+      button.setAttribute('aria-label', name)
+      button.style.setProperty('--paper', paper || 'linear-gradient(90deg, white 50%, #111 50%)')
+      button.style.setProperty('--ink', ink || 'transparent')
+      button.onclick = () => {
+        choice = i
+        try { localStorage.setItem('pdf-reflow-theme', name) } catch {}
+        applyTheme()
+        picker.hidePopover()
+        $('theme').focus()
+      }
+      picker.append(button)
+    }
+    system.addEventListener('change', applyTheme)
+    applyTheme()
+
+    function canvas(w, h) {
+      const c = document.createElement('canvas')
+      c.width = Math.ceil(w)
+      c.height = Math.ceil(h)
+      return c
+    }
+
+    // Half-open runs of ink. Keep source coordinates so resizing needs no new scan.
+    function runs(profile, threshold, gap) {
+      const result = []
+      for (let i = 0; i < profile.length; i++) {
+        if (profile[i] <= threshold) continue
+        const last = result.at(-1)
+        if (last && i - last[1] <= gap) last[1] = i + 1
+        else result.push([i, i + 1])
+      }
+      return result
+    }
+
+    // Infer a regular character pitch only when several full glyphs agree.
+    // Never cut through ink. Try joining narrow fragments inside one cell.
+    function markBreaks(parts, height, vertical) {
+      const regular = parts.filter(p => p.w > height * .72 && p.w < height * 1.16 &&
+        p.w + p.gap < height * 1.28)
+      const pitch = median(regular.map(p => p.w + p.gap))
+      const square = regular.filter(p => Math.abs(p.w + p.gap - pitch) < height * .13)
+      const grid = square.length >= 3 && square.length >= parts.length * .45
+      for (let i = 0; i < parts.length; i++) {
+        const p = parts[i], next = parts[i + 1]
+        if (!grid) {
+          p.join = !!next && p.gap < height * .21
+          continue
+        }
+        if (next && p.w < pitch * .68 && p.w + p.gap + next.w < pitch * 1.03 &&
+            p.gap < pitch * .28) {
+          p.w = next.x + next.w - p.x
+          p.gap = next.gap
+          parts.splice(i + 1, 1)
+        }
+        if (p.w < pitch * .56) {
+          const before = parts[i - 1]
+          const small = vertical.subarray(p.x, p.x + p.w).every(v => v < height * .5)
+          // Opening brackets sit on the right of a cell, closing marks on the left.
+          if (!small && (before?.gap ?? pitch) > p.gap && next) p.join = true
+          else if (before) before.join = true
+        }
+      }
+      return grid
+    }
+
+    function hangingIndent(line, next, em) {
+      const marker = line.pieces[0]
+      if (marker.w < em * .55 && marker.gap > em * .65 && marker.gap < em * 2.5 &&
+          line.pieces.length > 2 && !line.grid) return marker.w + marker.gap
+      if (line.right - line.left < em * 6 || !next || next.block || next.left - line.left < em * .65 ||
+          next.left - line.left > em * 3.5 || next.y - line.end > em) return 0
+      for (const p of line.pieces) {
+        if (p.x > next.left) break
+        if (p.gap > em * .34 && Math.abs(p.x + p.w + p.gap - next.left) < em * .22) {
+          return next.left - line.left
+        }
+      }
+      return 0
+    }
+
+    // Estimate paper and stroke levels per tile. Interpolating the estimates
+    // across tile centers avoids visible seams through lines of type.
+    function normalize(image) {
+      const { data, width: w, height: h } = image
+      const gray = new Uint8Array(w * h)
+      for (let i = 0, j = 0; i < gray.length; i++, j += 4) {
+        gray[i] = (data[j] + 2 * data[j + 1] + data[j + 2]) >> 2
+      }
+      const tile = Math.max(48, Math.round(w / 20))
+      const cols = Math.ceil(w / tile), rows = Math.ceil(h / tile)
+      const paper = new Float32Array(cols * rows)
+      const depth = new Float32Array(cols * rows)
+      const hist = new Uint32Array(256)
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          hist.fill(0)
+          const x0 = Math.floor(c * w / cols), x1 = Math.floor((c + 1) * w / cols)
+          const y0 = Math.floor(r * h / rows), y1 = Math.floor((r + 1) * h / rows)
+          for (let y = y0; y < y1; y++) {
+            for (let x = x0; x < x1; x++) hist[gray[y * w + x]]++
+          }
+          const count = (x1 - x0) * (y1 - y0)
+          let low = 0, high = 255, n = 0
+          while ((n += hist[low]) < count * .018) low++
+          n = 0
+          while ((n += hist[high]) < count * .14) high--
+          paper[r * cols + c] = high
+          depth[r * cols + c] = high - low
+        }
+      }
+      // Empty margins must not amplify paper grain.
+      const typical = median(Array.from(depth).filter(d => d > 22)) || 100
+      for (let i = 0; i < depth.length; i++) {
+        if (depth[i] < 22) depth[i] = typical
+      }
+      const ink = new Uint8ClampedArray(gray.length)
+      for (let y = 0; y < h; y++) {
+        const v = Math.max(0, Math.min(rows - 1, (y + .5) * rows / h - .5))
+        const top = Math.floor(v) * cols, bottom = Math.min(top + cols, paper.length - cols)
+        const fy = v - Math.floor(v)
+        for (let x = 0; x < w; x++) {
+          const u = Math.max(0, Math.min(cols - 1, (x + .5) * cols / w - .5))
+          const l = Math.floor(u), r = Math.min(l + 1, cols - 1), fx = u - l
+          const a = (1 - fx) * (1 - fy), b = fx * (1 - fy), c = (1 - fx) * fy, d = fx * fy
+          const bg = a * paper[top+l] + b * paper[top+r] + c * paper[bottom+l] + d * paper[bottom+r]
+          const range = a * depth[top+l] + b * depth[top+r] + c * depth[bottom+l] + d * depth[bottom+r]
+          const i = y * w + x
+          const delta = bg - gray[i]
+          if (delta <= 7) continue
+          let edge = 0
+          if (x && y && x < w - 1 && y < h - 1) {
+            const mean = (gray[i-1] + gray[i+1] + gray[i-w] + gray[i+w]) / 4
+            edge = (mean - gray[i]) * .18
+            if (bg - mean < 5 && delta < 50) continue
+          }
+          ink[i] = (delta - 7 + edge) * 270 / Math.max(22, range - 7)
+        }
+      }
+      // Remove isolated dark pixels without eroding one-pixel-wide strokes.
+      for (let i = w + 1; i < ink.length - w - 1; i++) {
+        if (ink[i] && !(ink[i-1] || ink[i+1] || ink[i-w] || ink[i+w] ||
+            ink[i-w-1] || ink[i-w+1] || ink[i+w-1] || ink[i+w+1])) ink[i] = 0
+      }
+      return ink
+    }
+
+    // Keep continuous-tone images and color plates in their original colors.
+    function isPhoto(data, w, left, right, y, end) {
+      let color = 0, tones = 0, total = 0
+      for (let row = y; row < end; row += 3) {
+        for (let x = left; x < right; x += 3) {
+          const j = 4 * (w * row + x)
+          const r = data[j], g = data[j+1], b = data[j+2]
+          if (Math.max(r, g, b) - Math.min(r, g, b) > 48) color++
+          if (g > 30 && g < 180) tones++
+          total++
+        }
+      }
+      return color > total * .025 || tones > total * .45
+    }
+
+    // A gutter must persist across multiple independent text lines on both
+    // sides. Full-width titles and figures split the page into reading bands.
+    function columns(mask, w, h) {
+      function project(x0, x1, y0 = 0, y1 = h) {
+        const profile = new Uint32Array(h)
+        for (let y = y0; y < y1; y++) {
+          for (let x = x0; x < x1; x++) if (mask[w * y + x] > 96) profile[y]++
+        }
+        return runs(profile, Math.floor((x1 - x0) / 900), 1).filter(([y, end]) => end - y >= 3)
+      }
+      function region(x0, x1, rows) {
+        return { x0, x1, rows }
+      }
+      const full = project(0, w)
+      const single = [region(0, w, full)]
+      const radius = Math.max(3, Math.floor(w * .009))
+      if (w < 80 || !full.length) return single
+      // The full-page noise threshold can miss a narrow digit such as “1”.
+      const bottom = full.at(-1)[1]
+      if (bottom > .75 * h && bottom < .92 * h) {
+        const digits = project(Math.floor(w * .45), Math.ceil(w * .55), bottom)
+        if (digits.length === 1 && digits[0][0] > h * .9) full.push(digits[0])
+      }
+      const centers = []
+      for (let x = Math.floor(w * .43); x < w * .57; x += Math.ceil(radius / 2)) {
+        centers.push({ x, cost: 0, barriers: [] })
+      }
+      for (const [y, end] of full) {
+        // A centered page number should follow both columns.
+        const footer = y > h * .9 && end - y < w * .015 && y - (full.at(-2)?.[1] ?? y) > w * .018
+        for (const center of centers) {
+          let hits = 0
+          for (let j = y; j < end; j++) {
+            for (let x = center.x - radius; x < center.x + radius; x++) {
+              if (mask[j * w + x] > 96) {
+                hits++
+                break
+              }
+            }
+          }
+          if (hits || footer) {
+            center.cost += end - y + hits
+            center.barriers.push([y, end])
+          }
+        }
+      }
+      centers.sort((a, b) => a.cost - b.cost || Math.abs(a.x - w / 2) - Math.abs(b.x - w / 2))
+      const { x: split, barriers } = centers[0]
+      const bands = []
+      let start = 0
+      for (const [y, end] of barriers) {
+        if (y - start > h * .15) bands.push([start, y])
+        start = end
+      }
+      if (h - start > h * .15) bands.push([start, h])
+
+      const result = []
+      let cursor = 0
+      for (const [top, bottom] of bands) {
+        // Exclude a detached, narrow vertical imprint in the outer margin.
+        const profile = new Uint32Array(w)
+        for (let y = top; y < bottom; y++) {
+          for (let x = 0; x < w; x++) if (mask[y * w + x] > 96) profile[x]++
+        }
+        const spans = runs(profile, 0, w * .022)
+        let left = 0, right = w
+        for (const [a, b] of spans) {
+          if (b - a > w * .04 || (b > w * .08 && a < w * .92)) continue
+          const marks = project(a, b, top, bottom)
+          if (marks.reduce((sum, [y, end]) => sum + end - y, 0) < h * .18) continue
+          if (b <= w * .08) left = b
+          else right = a
+        }
+        const l = project(left, split, top, bottom)
+        const r = project(split, right, top, bottom)
+        const body = rows => rows.filter(([y, end]) => end - y < w * .04)
+        if (body(l).length < 6 || body(r).length < 6) continue
+        const overlap = Math.min(l.at(-1)[1], r.at(-1)[1]) - Math.max(l[0][0], r[0][0])
+        if (overlap < h * .12) continue
+        const before = full.filter(([y]) => y >= cursor && y < top)
+        if (before.length) result.push(region(0, w, before))
+        result.push(region(left, split, l), region(split, right, r))
+        cursor = bottom
+      }
+      if (!result.length) return single
+      const after = full.filter(([y]) => y >= cursor)
+      if (after.length) result.push(region(0, w, after))
+      return result
+    }
+
+    // Replace paper with transparency once, keeping photo regions opaque.
+    function segment(c) {
+      const { width: w, height: h } = c
+      const ctx = c.getContext('2d')
+      const image = ctx.getImageData(0, 0, w, h)
+      const mask = normalize(image)
+      const regions = columns(mask, w, h)
+      const rows = regions.flatMap(region => region.rows)
+      const heights = rows.map(([y, end]) => end - y).sort((a, b) => a - b)
+      const em = heights[Math.floor(heights.length / 2)] || 1
+      const lines = []
+      for (const [region, { x0, x1, rows }] of regions.entries()) {
+        for (const [y, end] of rows) {
+          const height = end - y
+          const vertical = new Uint32Array(w)
+          for (let j = y; j < end; j++) {
+            for (let x = x0; x < x1; x++) if (mask[w * j + x] > 96) vertical[x]++
+          }
+          const parts = runs(vertical, 0, Math.floor(height * .05))
+          const left = parts[0][0], right = parts.at(-1)[1]
+          const block = height > em * 1.9 || height > w * .13
+          const photo = block && isPhoto(image.data, w, left, right, y, end)
+          const pieces = []
+          let start = left
+          for (let i = 0; i < parts.length; i++) {
+            const stop = parts[i][1], next = parts[i + 1]?.[0] ?? stop
+            const gap = next - stop
+            // Keep narrow radicals together and prefer whitespace between words.
+            if (i + 1 < parts.length && (block || (gap < height * .21 &&
+                (stop - start < height * .69 || (parts[i + 1][1] - start < height * 1.04))))) continue
+            pieces.push({ x: start, y, w: stop - start, h: height, gap })
+            start = next
+          }
+          const grid = !block && markBreaks(pieces, height, vertical)
+          let ink
+          if (y === rows[0][0] || end === rows.at(-1)[1]) {
+            ink = new Uint32Array(96)
+            for (let x = left; x < right; x++) ink[Math.floor((x - left) * ink.length / (right - left))] += vertical[x]
+          }
+          lines.push({ region, left, right, y, end, block, pieces, grid, ink, photo })
+        }
+      }
+      if (!lines.length) {
+        const photo = mask.some(Boolean) || isPhoto(image.data, w, 0, w, 0, h)
+        if (!photo) ctx.clearRect(0, 0, w, h)
+        return { em: Math.min(w, h) / 30, height: h, lines: [{
+          left: 0, right: w, y: 0, end: h, block: true, photo,
+          pieces: [{ x: 0, y: 0, w, h, gap: 0 }]
+        }] }
+      }
+      // Only overwrite the text rectangle. A photo may share its rows with
+      // normal body text in the opposite column.
+      const keep = new Uint8Array(w * h)
+      for (const line of lines) {
+        if (!line.photo) continue
+        for (let y = line.y; y < line.end; y++) keep.fill(1, y * w + line.left, y * w + line.right)
+      }
+      for (let i = 0; i < mask.length; i++) {
+        if (keep[i]) continue
+        const j = i * 4
+        image.data[j] = image.data[j+1] = image.data[j+2] = 0
+        image.data[j+3] = mask[i]
+      }
+      ctx.putImageData(image, 0, 0)
+      return { em, lines, height: h }
+    }
+
+    function median(values) {
+      const sorted = values.slice().sort((a, b) => a - b)
+      return sorted[Math.floor(sorted.length / 2)] ?? 0
+    }
+
+    // Estimate the text column from long lines, ignoring isolated marginal ink.
+    function measure({ lines, em }) {
+      const text = lines.filter(l => !l.block && l.end - l.y > em * .55)
+      const longest = Math.max(0, ...text.map(l => l.right - l.left))
+      const body = text.filter(l => l.right - l.left >= longest * .55)
+      const lefts = text.map(l => l.left).sort((a, b) => a - b)
+      const left = lefts[Math.floor(lefts.length * .15)] ?? 0
+      const rights = body.map(l => l.right).sort((a, b) => b - a)
+      const right = rights[Math.floor(rights.length * .15)] ?? left + em
+      const gaps = []
+      const indents = []
+      for (let i = 1; i < lines.length; i++) {
+        const a = lines[i - 1], b = lines[i]
+        if (a.block || b.block) continue
+        const gap = b.y - a.end
+        if (gap < em * 1.5) gaps.push(gap)
+        const inset = a.left - left
+        if (inset > em * .65 && inset < em * 3 && Math.abs(b.left - left) < em * .45 &&
+            a.right > right - em * 2.5) indents.push(inset)
+      }
+      return { left, right, gap: median(gaps) || em * .3, indent: median(indents) }
+    }
+
+    // Group in source coordinates. An intact region keeps all internal alignment,
+    // including the relative positions of diagram labels and equation continuations.
+    function analyze(page) {
+      const blocks = []
+      let start = 0
+      while (start < page.lines.length) {
+        let end = start + 1
+        while (end < page.lines.length && page.lines[end].region === page.lines[start].region) {
+          const prev = page.lines[end - 1], line = page.lines[end]
+          // An inset abstract and the wider article below have separate margins.
+          if (page.lines[0].region !== page.lines.at(-1).region &&
+              line.y - prev.end > page.em * 1.4 && end - start >= 3) break
+          end++
+        }
+        blocks.push(...analyzeRegion({ em: page.em, lines: page.lines.slice(start, end) }))
+        start = end
+      }
+      return { ...page, blocks }
+    }
+
+    function analyzeRegion(page) {
+      const { lines, em } = page
+      const { left, right, gap, indent } = measure(page)
+      const blocks = []
+      const labels = new Set()
+      for (const [i, figure] of lines.entries()) {
+        if (!figure.block || figure.end - figure.y <= em * 3) continue
+        for (const l of [lines[i - 1], lines[i + 1]]) {
+          if (l && l.end - l.y < em * .8 && l.right - l.left < em * 2 &&
+              l.left >= figure.left && l.right <= figure.right &&
+              Math.max(l.y - figure.end, figure.y - l.end) < em * .4) labels.add(l)
+        }
+      }
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i], prev = lines[i - 1]
+        const height = line.end - line.y
+        const inset = line.left - left
+        const space = prev ? line.y - prev.end : 0
+        const indented = inset > em * .65 && inset < em * 3 &&
+          (!indent || Math.abs(inset - indent) < em * .5)
+        const next = lines[i + 1]
+        const startsParagraph = indented && indent && next && !next.block &&
+          Math.abs(next.left - left) < em * .45 && right - line.right < em * 2.5
+        const centered = !startsParagraph && inset > em && right - line.right > em &&
+          Math.abs(inset - (right - line.right)) < em * 1.25
+        const figure = line.block && height > em * 3
+        const heading = height > em * 1.28 && (!prev || space > gap + em * .4)
+        const intact = line.block || centered || heading || height > em * 1.55
+        const last = blocks.at(-1)
+        if (labels.has(line) && lines[i + 1]?.block) continue
+        if (intact) {
+          const first = figure && labels.has(prev) ? prev : line
+          const end = figure && labels.has(lines[i + 1]) ? lines[++i].end : line.end
+          // Consecutive centered lines often share an equals sign or a fraction.
+          if (centered && last?.centered && !line.photo && !figure && !heading && space <= gap + em * .3) {
+            last.x = Math.min(last.x, line.left)
+            last.right = Math.max(last.right, line.right)
+            last.end = end
+          } else {
+            blocks.push({ x: line.left, right: line.right, y: first.y, end,
+              centered: centered && !figure && !heading && !line.photo, photo: line.photo, figure, margin: .45 })
+          }
+          continue
+        }
+
+        const hanging = hangingIndent(line, next, em)
+        if (last?.hanging && !hanging && Math.abs(line.left - last.lines[0].left - last.hanging) < em * .3 &&
+            space < gap + em * .5 && right - prev.right < em * 2) {
+          last.lines.push(line)
+          continue
+        }
+        const remaining = prev ? (right - prev.right) / em : 0
+        const extraGap = (space - gap) / em
+        const short = remaining > 2.5 ? 3 : remaining > 1.2 ? 2 : 0
+        const spaced = extraGap > .45 ? 3 : extraGap > .18 ? 1 : 0
+        if (!last?.lines || last.hanging || hanging || indented || short + spaced >= 3) {
+          const margin = Math.min(.85, Math.max(.24, extraGap))
+          blocks.push({ lines: [], hanging, indent: !hanging && indented ? indent || inset : 0, margin })
+        }
+        blocks.at(-1).lines.push(line)
+      }
+      return blocks
+    }
+
+    // Stretch only between groups, and leave loose lines and paragraph ends ragged.
+    function justify(row, width, size) {
+      const last = row.pieces.at(-1)
+      const spare = width - last.x - last.p.w * last.ratio
+      const gaps = row.pieces.filter(p => p.breakAfter).length - 1
+      if (gaps < 2 || spare <= 0 || spare > Math.min(width * .16, gaps * size * .42)) return
+      let shift = 0
+      for (const piece of row.pieces) {
+        piece.x += shift
+        if (piece.breakAfter) shift += spare / gaps
+      }
+    }
+
+    function layout({ em, blocks }, width, size) {
+      const scale = size / em
+      const limit = width / scale
+      const rows = []
+      for (const block of blocks) {
+        const margin = rows.length ? block.margin * size : 0
+        if (!block.lines) {
+          const p = { x: block.x, y: block.y, w: block.right - block.x, h: block.end - block.y }
+          const ratio = Math.min(width / p.w, block.figure ? scale * 1.5 : scale)
+          const x = (width - p.w * ratio) / 2
+          rows.push({ zoomable: true, margin, photo: block.photo, height: p.h * ratio, pieces: [{ p, x, ratio }] })
+          continue
+        }
+
+        let row
+        for (const line of block.lines) {
+          if (row) row.width += (line.grid ? .12 : .32) * em
+          const parts = line.pieces
+          for (let i = 0; i < parts.length;) {
+            let end = i
+            while (end + 1 < parts.length && (parts[end].join ||
+                (block.hanging && line === block.lines[0] && parts[end].x < line.left + block.hanging - em * .22))) end++
+            const group = parts[end].x + parts[end].w - parts[i].x
+            const ratio = Math.min(scale, width / group)
+            if (!row || row.width + group > limit) {
+              if (row) justify(row, width, size)
+              const inset = row ? block.hanging : block.indent
+              const indent = inset + group <= limit ? inset : 0
+              row = { width: indent, height: 0, pieces: [], margin: row ? 0 : margin }
+              rows.push(row)
+            }
+            const start = parts[i].x
+            const x = row.width * scale
+            for (; i <= end; i++) {
+              const p = parts[i]
+              row.pieces.push({ p, x: x + (p.x - start) * ratio, ratio, breakAfter: i === end })
+              row.height = Math.max(row.height, p.h * ratio)
+            }
+            row.width += group + Math.min(parts[end].gap, em * .5)
+          }
+        }
+      }
+      return rows
+    }
+
+    function reflow(slot, source, page, width, size) {
+      const rows = layout(page, width, size)
+      const density = Math.min(3, window.devicePixelRatio || 1)
+      for (const row of rows) {
+        const height = row.height + size * .57 + row.margin
+        const c = canvas(width * density, height * density)
+        const ctx = c.getContext('2d')
+        ctx.imageSmoothingQuality = 'high'
+        c.photo = row.photo
+        for (const { p, x, ratio } of row.pieces) {
+          const dx = Math.round(x * density)
+          const dy = Math.round((height + row.margin - p.h * ratio) * density / 2)
+          const dw = Math.max(1, Math.round((x + p.w * ratio) * density) - dx)
+          ctx.drawImage(p.source ?? source, p.x, p.y, p.w, p.h, dx, dy, dw, Math.max(1, Math.round(p.h * ratio * density)))
+        }
+        if (!row.photo) tint(c)
+        if (row.zoomable) {
+          c.tabIndex = 0
+          c.setAttribute('role', 'button')
+          c.setAttribute('aria-label', 'Enlarge')
+          c.onclick = () => enlarge(source, row)
+          c.onkeydown = e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              c.click()
+            }
+          }
+        }
+        slot.append(c)
+      }
+    }
+
+    const viewer = $('viewer')
+    const pane = $('pane')
+    function zoom(factor) {
+      const c = pane.firstChild
+      const width = c.getBoundingClientRect().width
+      const target = Math.max(pane.clientWidth, Math.min(width * factor, Math.max(c.width * 3, pane.clientWidth * 3)))
+      const x = (pane.scrollLeft + pane.clientWidth / 2) / width
+      const y = (pane.scrollTop + pane.clientHeight / 2) / width
+      c.style.width = target + 'px'
+      pane.scrollLeft = x * target - pane.clientWidth / 2
+      pane.scrollTop = y * target - pane.clientHeight / 2
+      $('smaller').disabled = target <= pane.clientWidth
+      $('larger').disabled = target >= Math.max(c.width * 3, pane.clientWidth * 3)
+    }
+    function enlarge(source, row) {
+      const { p } = row.pieces[0]
+      const c = canvas(p.w, p.h)
+      c.getContext('2d').drawImage(source, p.x, p.y, p.w, p.h, 0, 0, p.w, p.h)
+      if (!row.photo) tint(c)
+      pane.replaceChildren(c)
+      viewer.showModal()
+      zoom(1)
+      pane.scrollTo(0, 0)
+    }
+    $('smaller').onclick = () => zoom(1 / 1.5)
+    $('larger').onclick = () => zoom(1.5)
+    $('close').onclick = () => viewer.close()
+    viewer.onclick = e => { if (e.target === viewer) viewer.close() }
+    viewer.onclose = () => pane.replaceChildren()
+
+    // Compare isolated running heads/feet by their horizontal ink profiles.
+    // Page numbers alone are too ambiguous to discard.
+    function repeated(a, b, bottom) {
+      function edge({ lines, em, height }) {
+        if (lines.length < 6 || lines[0].region !== lines.at(-1).region) return
+        const line = lines.at(bottom ? -1 : 0)
+        const gap = bottom ? line.y - lines.at(-2).end : lines[1].y - line.end
+        const distance = bottom ? height - line.end : line.y
+        if (gap > em * .8 && distance < height * .14 && line.right - line.left > em * 3 &&
+            line.end - line.y < em * 1.15) return line
+      }
+      const x = edge(a), y = edge(b)
+      if (!x || !y || Math.abs(x.y - y.y) > a.em ||
+          Math.abs((x.right - x.left) - (y.right - y.left)) > a.em * .6) return false
+      let diff = 0, total = 0
+      for (let i = 0; i < x.ink.length; i++) {
+        diff += Math.abs(x.ink[i] - y.ink[i])
+        total += x.ink[i] + y.ink[i]
+      }
+      return total > 0 && diff < total * .12
+    }
+
+    const cache = new Map()
+    const hiddenLines = new Map()
+    const joins = new Map()
+
+    async function readPage(doc, number) {
+      const page = await doc.getPage(number)
+      const base = page.getViewport({ scale: 1 })
+      const viewport = page.getViewport({ scale: Math.min(1800 / base.width, 3200 / base.height) })
+      const source = canvas(viewport.width, viewport.height)
+      try {
+        await page.render({ canvasContext: source.getContext('2d'), viewport }).promise
+        return { source, page: segment(source) }
+      } finally {
+        page.cleanup()
+      }
+    }
+
+    function load(number) {
+      if (!cache.has(number)) {
+        const task = readPage(pdf, number)
+        cache.set(number, task)
+        task.catch(() => {
+          if (cache.get(number) === task) cache.delete(number)
+        })
+      }
+      return cache.get(number)
+    }
+
+    function spread(number, here, next) {
+      function hide(n, line) {
+        if (!hiddenLines.has(n)) hiddenLines.set(n, new Set())
+        hiddenLines.get(n).add(line.y)
+      }
+      function visible(n, page) {
+        const borrowed = n === number ? joins.get(n - 1) : undefined
+        const lines = page.lines.filter(l => !hiddenLines.get(n)?.has(l.y) && l.y !== borrowed)
+        return analyze({ ...page, lines })
+      }
+      if (next) {
+        for (const bottom of [false, true]) {
+          if (repeated(here.page, next.page, bottom)) {
+            hide(number, here.page.lines.at(bottom ? -1 : 0))
+            hide(number + 1, next.page.lines.at(bottom ? -1 : 0))
+          }
+        }
+      }
+      const result = visible(number, here.page)
+      const tail = result.blocks.at(-1)
+      if (next && tail?.lines && !tail.hanging &&
+          result.lines[0].region === result.lines.at(-1).region &&
+          next.page.lines[0].region === next.page.lines.at(-1).region) {
+        const after = visible(number + 1, next.page)
+        const head = after.blocks[0]
+        const last = tail.lines.at(-1)
+        const first = head?.lines?.[0]
+        // Borrow one line only when both pages have matching, full-width body text.
+        // Record its source position so revisiting either page never duplicates it.
+        if (first && (joins.get(number) === first.y ||
+            (head.lines.length >= 2 && !head.indent && !head.hanging &&
+            Math.abs(after.em - result.em) < result.em * .12 &&
+            Math.abs(first.left - measure(after).left) < result.em * .35 &&
+            Math.abs(last.right - measure(result).right) < result.em * .65 &&
+            last.end > here.source.height * .72 && first.y < next.source.height * .25 &&
+            last.right - last.left > result.em * 8 && first.right - first.left > result.em * 8))) {
+          joins.set(number, first.y)
+          tail.lines.push({ ...first, pieces: first.pieces.map(p => ({ ...p, source: next.source })) })
+        }
+      }
+      return { source: here.source, layout: result }
+    }
+
+    // Unmounted pages retain their measured height. Correct scroll position
+    // explicitly when replacing an estimate above the current reading line.
+    let slots = [], positionKey, timer, frame, loading, lastWidth
+    const mounted = new Set()
+    const resolved = new Set()
+
+    function at(y) {
+      let lo = 0, hi = slots.length
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1
+        if (slots[mid].getBoundingClientRect().top <= y) lo = mid
+        else hi = mid
+      }
+      return lo
+    }
+
+    function position() {
+      const index = at(1)
+      const rect = slots[index].getBoundingClientRect()
+      return [index, Math.min(1, Math.max(0, -rect.top / rect.height))]
+    }
+
+    function remember() {
+      if (!positionKey || !slots.length) return
+      try { localStorage.setItem(positionKey, JSON.stringify(position())) } catch {}
+    }
+
+    function jump(index, fraction = 0) {
+      const rect = slots[index].getBoundingClientRect()
+      window.scrollBy(0, rect.top + fraction * rect.height)
+      schedule()
+    }
+
+    function paint(slot) {
+      const rect = slot.getBoundingClientRect()
+      slot.replaceChildren()
+      slot.style.height = ''
+      reflow(slot, slot.view.source, slot.view.layout, output.clientWidth, 20)
+      // Pin the old height until the next paint, even while CSS resizes canvases.
+      const height = slot.getBoundingClientRect().height
+      slot.style.height = height + 'px'
+      const delta = height - rect.height
+      if (rect.top < 0 && rect.height) window.scrollBy(0, delta * Math.min(1, -rect.top / rect.height))
+    }
+
+    async function mount(index) {
+      const slot = slots[index], id = revision
+      const n = index + 1
+      try {
+        if (pdf) {
+          const here = await load(n)
+          if (revision !== id) return
+          // On a direct jump, establish the preceding boundary before laying
+          // out this page so the first line is never shown on both pages.
+          if (n > 1 && !resolved.has(n - 1)) {
+            const prev = await load(n - 1).catch(() => null)
+            if (revision !== id) return
+            if (prev) spread(n - 1, prev, here)
+            resolved.add(n - 1)
+          }
+          const next = n < slots.length ? await load(n + 1).catch(() => null) : null
+          if (revision !== id) return
+          slot.view = spread(n, here, next)
+          resolved.add(n)
+        } else {
+          slot.view = { source: bitmap, layout: analyze(segment(bitmap)) }
+        }
+        mounted.add(index)
+        paint(slot)
+      } catch (error) {
+        if (revision !== id) return
+        slot.failed = true
+        const retry = document.createElement('button')
+        retry.textContent = 'Retry page ' + n
+        retry.title = error.message
+        retry.onclick = () => {
+          slot.failed = false
+          retry.remove()
+          schedule()
+        }
+        slot.replaceChildren(retry)
+      }
+    }
+
+    function schedule() {
+      if (frame || !slots.length) return
+      frame = requestAnimationFrame(update)
+    }
+
+    async function update() {
+      frame = 0
+      if (!slots.length) return
+      const index = at(1)
+      const first = at(-innerHeight), last = at(2 * innerHeight)
+      $('page').textContent = (index + 1) + ' / ' + slots.length
+      $('prev').disabled = index === 0
+      $('next').disabled = index === slots.length - 1
+      if (loading) return
+      clearTimeout(timer)
+      timer = setTimeout(remember, 250)
+      for (const i of mounted) {
+        if (i >= first && i <= last) continue
+        const slot = slots[i]
+        slot.replaceChildren()
+        slot.view = null
+        mounted.delete(i)
+      }
+      for (const n of cache.keys()) if (n < first + 1 || n > last + 2) cache.delete(n)
+      const wanted = []
+      for (let i = first; i <= last; i++) {
+        if (!mounted.has(i) && !slots[i].failed) wanted.push(i)
+      }
+      if (!wanted.length) return
+      const id = revision
+      loading = true
+      await mount(wanted.includes(index) ? index : wanted[0])
+      if (revision !== id) return
+      loading = false
+      schedule()
+    }
+
+    async function start(file, sample) {
+      const id = revision
+      const count = pdf?.numPages ?? 1
+      const key = sample ? null : 'pdf-reflow-position:' +
+        (pdf?.fingerprints[0] || [file.name, file.size, file.lastModified].join('/'))
+      let index = 0, fraction = 0
+      try {
+        const [i, f] = JSON.parse(key && localStorage.getItem(key) || '[]')
+        if (Number.isInteger(i) && i >= 0 && i < count && f >= 0 && f <= 1) {
+          index = i
+          fraction = f
+        }
+      } catch {}
+      lastWidth = output.clientWidth
+      slots = Array.from({ length: count }, (_, i) => {
+        const slot = document.createElement('div')
+        slot.className = 'sheet'
+        slot.dataset.page = i + 1
+        slot.style.height = Math.max(innerHeight, 1200000 / Math.max(320, lastWidth)) + 'px'
+        output.append(slot)
+        return slot
+      })
+      loading = true
+      await mount(index)
+      if (revision !== id) return
+      loading = false
+      $('message').textContent = ''
+      $('pages').hidden = count === 1
+      positionKey = key
+      if (index || fraction) jump(index, fraction)
+      schedule()
+    }
+
+    window.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule)
+    window.addEventListener('pagehide', remember)
+    document.addEventListener('visibilitychange', () => { if (document.hidden) remember() })
+    new ResizeObserver(() => {
+      if (output.clientWidth && output.clientWidth !== lastWidth) {
+        lastWidth = output.clientWidth
+        for (const i of mounted) paint(slots[i])
+      }
+      schedule()
+    }).observe(output)
+
+    function fail(error) {
+      $('example').hidden = false
+      $('message').textContent = error.name === 'PasswordException' ? 'Unlock the PDF before opening it.' :
+        'Could not open file. ' + error.message
+    }
+
+    async function openFile(file) {
+      if (!file) return
+      const sample = file === $('paper')
+      const id = ++revision
+      remember()
+      clearTimeout(timer)
+      positionKey = null
+      slots = []
+      loading = false
+      mounted.clear()
+      resolved.clear()
+      window.scrollTo(0, 0)
+      if (viewer.open) viewer.close()
+      cache.clear()
+      hiddenLines.clear()
+      joins.clear()
+      loader?.destroy().catch(() => {})
+      loader = pdf = bitmap = null
+      output.replaceChildren()
+      $('pages').hidden = true
+      $('sample').hidden = !sample
+      $('message').textContent = 'Opening file…'
+      $('example').hidden = true
+      $('drop').classList.add('compact')
+      $('name').textContent = sample ? 'Open PDF or image' : file.name
+      try {
+        if (sample || file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+          const [lib, source] = await Promise.all([
+            import(library + 'build/pdf.min.mjs'),
+            sample ? { url: file.href } : file.arrayBuffer().then(data => ({ data }))
+          ])
+          if (id !== revision) return
+          lib.GlobalWorkerOptions.workerSrc = library + 'build/pdf.worker.min.mjs'
+          loader = lib.getDocument({ ...source, isEvalSupported: false, cMapPacked: true,
+            cMapUrl: library + 'cmaps/', standardFontDataUrl: library + 'standard_fonts/' })
+          const doc = await loader.promise
+          if (id !== revision) return
+          pdf = doc
+        } else {
+          const image = await createImageBitmap(file)
+          if (id !== revision) return image.close()
+          const scale = Math.min(1, 2200 / image.width, 3600 / image.height)
+          bitmap = canvas(image.width * scale, image.height * scale)
+          const ctx = bitmap.getContext('2d')
+          ctx.fillStyle = 'white'
+          ctx.fillRect(0, 0, bitmap.width, bitmap.height)
+          ctx.drawImage(image, 0, 0, bitmap.width, bitmap.height)
+          image.close()
+        }
+        await start(file, sample)
+      } catch (error) {
+        if (id === revision) fail(error)
+      }
+    }
+
+    $('file').onchange = e => {
+      openFile(e.target.files[0])
+      e.target.value = ''
+    }
+    document.ondragover = e => {
+      e.preventDefault()
+      if (e.dataTransfer.types.includes('Files')) document.body.classList.add('drag')
+    }
+    document.ondragleave = e => { if (!e.relatedTarget) document.body.classList.remove('drag') }
+    document.ondrop = e => {
+      e.preventDefault()
+      document.body.classList.remove('drag')
+      openFile(e.dataTransfer.files[0])
+    }
+    document.onpaste = e => openFile(e.clipboardData.files[0])
+    $('prev').onclick = () => jump(Math.max(0, at(1) - 1))
+    $('next').onclick = () => jump(Math.min(slots.length - 1, at(1) + 1))
+    document.onkeydown = e => {
+      if ($('pages').hidden || viewer.open || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+      if (e.key === 'ArrowLeft') $('prev').click()
+      if (e.key === 'ArrowRight') $('next').click()
+    }
+
+    $('example').onclick = () => openFile($('paper'))
+  </script>
+</body>
+</html>
