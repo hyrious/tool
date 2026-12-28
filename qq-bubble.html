@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width">
@@ -8,65 +8,356 @@
   <script src="theme.js"></script>
   <title>QQ Bubble Maker</title>
   <style>
+    :root {
+      color-scheme: light dark;
+      --nt-bg: #f5f5f5;
+      --nt-bubble: #ffffff;
+      --nt-bubble-text: #000000;
+      --nt-name: #999999;
+      --nt-self-bubble: #0099ff;
+      --nt-self-text: #ffffff;
+      --nt-self-link: #a0eaff;
+      --nt-tag-purple-text: #aa76f6;
+      --nt-tag-purple-bg: rgba(170, 118, 246, 0.2);
+      --nt-tag-blue-text: #0099ff;
+      --nt-tag-blue-bg: rgba(0, 153, 255, 0.25);
+      --nt-tag-orange-text: #ff8d40;
+      --nt-tag-orange-bg: rgba(255, 134, 46, 0.2);
+      --nt-tag-red-text: #f74c30;
+      --nt-tag-red-bg: rgba(255, 63, 50, 0.2);
+      --nt-tag-green-text: #769698;
+      --nt-tag-green-bg: rgba(118, 150, 152, 0.2);
+      --nt-tag-gray-text: #9e9e9e;
+      --nt-tag-gray-bg: rgba(158, 158, 158, 0.2);
+      --nt-panel: #ffffff;
+      --nt-panel-text: #1f1f1f;
+      --nt-panel-muted: #8a8a8a;
+      --nt-panel-border: rgba(0, 0, 0, 0.12);
+      --nt-panel-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --nt-bg: #222222;
+        --nt-bubble: #3b3b3b;
+        --nt-bubble-text: #f2f2f2;
+        --nt-name: #808080;
+        --nt-self-bubble: #0072e4;
+        --nt-self-text: #ffffff;
+        --nt-self-link: #a0eaff;
+        --nt-panel: #2c2c2c;
+        --nt-panel-text: #f2f2f2;
+        --nt-panel-muted: #9a9a9a;
+        --nt-panel-border: rgba(255, 255, 255, 0.14);
+        --nt-panel-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      }
+    }
+    .hint {
+      margin: -12px 5% 0;
+      font-size: 12px;
+      opacity: 0.55;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 16px;
+      margin-bottom: 12px;
+      font-size: 12px;
+    }
+    .control {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .control input[type="range"] {
+      width: 110px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      accent-color: var(--nt-tag-blue-text);
+      cursor: pointer;
+    }
+    .control output {
+      min-width: 44px;
+      opacity: 0.65;
+      font-variant-numeric: tabular-nums;
+    }
+    .toolbar-actions {
+      display: flex;
+      gap: 6px;
+      margin-left: auto;
+    }
+    .tool-button {
+      height: 26px;
+      padding: 0 10px;
+      border: 1px solid var(--nt-panel-border);
+      border-radius: 6px;
+      background-color: var(--nt-panel);
+      color: var(--nt-panel-text);
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .tool-button:hover {
+      border-color: var(--nt-tag-blue-text);
+    }
     .list {
+      box-sizing: border-box;
       display: flex;
       flex-direction: column;
-      padding: 10px;
-      border: 1px solid;
-      background-color: #f1f1f1;
+      gap: 18px;
+      width: min(100%, var(--nt-chat-width, 480px));
+      padding: 16px;
+      border: 0;
+      border-radius: 12px;
+      background-color: var(--nt-bg);
+      color: var(--nt-bubble-text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      text-rendering: geometricPrecision;
+      transition: background-color 0.2s, color 0.2s;
     }
     .bubble {
-      padding: 10px;
+      position: relative;
       display: flex;
-      text-rendering: geometricPrecision;
+      align-items: flex-start;
+      gap: 8px;
     }
-    .col {
-      font-size: 0;
+    .row-tools {
+      position: absolute;
+      top: 0;
+      right: 0;
+      z-index: 2;
+      display: flex;
+      gap: 4px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.15s;
+    }
+    .bubble.me .row-tools {
+      right: auto;
+      left: 0;
+    }
+    .bubble:hover .row-tools,
+    .bubble:focus-within .row-tools {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .row-tool {
+      height: 20px;
+      padding: 0 6px;
+      border: 1px solid var(--nt-panel-border);
+      border-radius: 4px;
+      background-color: var(--nt-panel);
+      color: var(--nt-panel-text);
+      font-family: inherit;
+      font-size: 11px;
+      line-height: 18px;
+      white-space: nowrap;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+    }
+    .row-tool:hover {
+      border-color: var(--nt-tag-blue-text);
+    }
+    .row-tool:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+    .row-tool:disabled:hover {
+      border-color: var(--nt-panel-border);
+    }
+    .row-tool.danger {
+      color: var(--nt-tag-red-text);
+    }
+    @media (hover: none) {
+      .row-tools {
+        opacity: 1;
+        pointer-events: auto;
+      }
     }
     .avatar {
-      width: 32px; height: 32px;
-      border: 1px solid transparent;
+      width: 32px;
+      height: 32px;
+      margin-top: 1px;
       border-radius: 50%;
       object-fit: cover;
+      flex: none;
     }
     .col2 {
-      flex-grow: 1;
-      position: relative;
       display: flex;
       flex-direction: column;
       align-items: flex-start;
+      min-width: 0;
+      max-width: calc(100% - 40px);
+    }
+    .meta {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-height: 16px;
+      max-width: 100%;
+      margin-bottom: 3px;
     }
     .name {
+      min-width: 0;
       margin: 0;
       font-size: 12px;
-      font-weight: normal;
-      padding: 2px 14px;
-      color: #999;
+      font-weight: 400;
+      line-height: 16px;
+      color: var(--nt-name);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      outline: none;
+    }
+    .name[contenteditable]:empty::before {
+      content: "昵称";
+      opacity: 0.7;
+    }
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      flex: none;
+      height: 16px;
+      max-width: 100%;
+      padding: 0 4px;
+      border: 0;
+      border-radius: 4px;
+      font-family: inherit;
+      font-size: 10px;
+      line-height: 16px;
+      white-space: nowrap;
+      overflow: hidden;
+      cursor: pointer;
+      appearance: none;
+    }
+    .tag.purple {
+      color: var(--nt-tag-purple-text);
+      background-color: var(--nt-tag-purple-bg);
+    }
+    .tag.blue {
+      color: var(--nt-tag-blue-text);
+      background-color: var(--nt-tag-blue-bg);
+    }
+    .tag.orange {
+      color: var(--nt-tag-orange-text);
+      background-color: var(--nt-tag-orange-bg);
+    }
+    .tag.red {
+      color: var(--nt-tag-red-text);
+      background-color: var(--nt-tag-red-bg);
+    }
+    .tag.green {
+      color: var(--nt-tag-green-text);
+      background-color: var(--nt-tag-green-bg);
+    }
+    .tag.gray {
+      color: var(--nt-tag-gray-text);
+      background-color: var(--nt-tag-gray-bg);
+    }
+    .tag:hover {
+      filter: brightness(1.15);
+    }
+    .tag:focus-visible {
+      outline: 2px solid var(--nt-tag-blue-text);
+      outline-offset: 2px;
+    }
+    .add-tag {
+      position: absolute;
+      top: 0;
+      left: 100%;
+      margin-left: 6px;
+      height: 16px;
+      padding: 0 4px;
+      border: 1px dashed var(--nt-name);
+      border-radius: 4px;
+      background: transparent;
+      color: var(--nt-name);
+      font-family: inherit;
+      font-size: 10px;
+      line-height: 14px;
+      white-space: nowrap;
+      cursor: pointer;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .add-tag:hover {
+      color: var(--nt-tag-blue-text);
+      border-color: var(--nt-tag-blue-text);
+    }
+    .bubble:hover .add-tag,
+    .bubble:focus-within .add-tag,
+    .add-tag:focus-visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    @media (hover: none) {
+      .add-tag {
+        opacity: 1;
+        pointer-events: auto;
+      }
     }
     .message {
-      margin: 0 14px;
-      font-size: 13px;
-      padding: 11px;
-      border-radius: 6px;
-      overflow: hidden;
-      background-color: #d8d8d8;
-      color: #222;
+      box-sizing: border-box;
+      min-width: 20px;
+      max-width: min(100%, var(--nt-bubble-max, 360px));
+      margin: 0;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background-color: var(--nt-bubble);
+      color: var(--nt-bubble-text);
+      font-size: 14px;
+      line-height: 22px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+      outline: none;
+      transition: background-color 0.2s, color 0.2s;
+    }
+    .message[contenteditable]:empty::before {
+      content: "输入消息";
+      color: var(--nt-name);
+      pointer-events: none;
     }
     .message img {
-      vertical-align: middle;
+      display: block;
       max-width: 100%;
-    }
-    .col2::after {
-      content: "";
-      position: absolute;
-      width: 7px; height: 9px;
-      top: 28px; left: 7px;
-      background-color: #d8d8d8;
-      clip-path: polygon(0% 0%, 100% 100%, 100% 18%);
+      height: auto;
+      border-radius: 8px;
     }
     .message.image {
-      margin-top: 5px;
+      max-width: min(230px, 100%);
       padding: 0;
+      min-width: 0;
+      border-radius: 0;
+      background-color: transparent;
+      white-space: normal;
+    }
+    .message.image img {
+      max-width: 100%;
+      border-radius: 8px;
+    }
+    .name[contenteditable]:hover,
+    .message[contenteditable]:hover {
+      outline: 1px dashed var(--nt-name);
+      outline-offset: 2px;
+    }
+    .name[contenteditable]:focus,
+    .message[contenteditable]:focus {
+      outline: 1.5px solid var(--nt-tag-blue-text);
+      outline-offset: 2px;
+    }
+    .bubble.me .message[contenteditable]:focus {
+      outline-color: var(--nt-self-link);
+    }
+    .bubble.me .message[contenteditable]:empty::before {
+      color: rgba(255, 255, 255, 0.6);
+    }
+    [data-replace-image] {
+      cursor: pointer;
     }
     .bubble.me {
       flex-direction: row-reverse;
@@ -74,63 +365,537 @@
     .bubble.me .col2 {
       align-items: flex-end;
     }
-    .bubble.me .col2::after {
-      top: 11px;
-      left: calc(100% - 14px);
-      clip-path: polygon(100% 50%, 0% 100%, 0% 0%);
+    .bubble.me .add-tag {
+      left: auto;
+      right: 100%;
+      margin-left: 0;
+      margin-right: 6px;
     }
-    .col2:has(.message.image)::after {
+    .bubble.me .message {
+      background-color: var(--nt-self-bubble);
+      color: var(--nt-self-text);
+    }
+    .bubble.me .message a {
+      color: var(--nt-self-link);
+    }
+    .bubble.me .message.image {
+      background-color: transparent;
+      color: inherit;
+    }
+    .tag-editor {
+      position: fixed;
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      box-sizing: border-box;
+      width: 216px;
+      padding: 10px;
+      border: 1px solid var(--nt-panel-border);
+      border-radius: 10px;
+      background-color: var(--nt-panel);
+      color: var(--nt-panel-text);
+      box-shadow: var(--nt-panel-shadow);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px;
+    }
+    .tag-editor[hidden] {
       display: none;
+    }
+    .tag-editor input {
+      box-sizing: border-box;
+      width: 100%;
+      height: 30px;
+      padding: 0 8px;
+      border: 1px solid var(--nt-panel-border);
+      border-radius: 6px;
+      background-color: transparent;
+      color: inherit;
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+    }
+    .tag-editor input:focus {
+      border-color: var(--nt-tag-blue-text);
+    }
+    .tag-editor input::placeholder {
+      color: var(--nt-panel-muted);
+    }
+    .tag-colors {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .swatch {
+      box-sizing: border-box;
+      width: 18px;
+      height: 18px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background-color: var(--swatch);
+      cursor: pointer;
+      outline: none;
+    }
+    .swatch:focus-visible,
+    .swatch.active {
+      outline: 2px solid var(--nt-panel-text);
+      outline-offset: 2px;
+    }
+    .tag-editor-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 10px;
+    }
+    .tag-editor button {
+      font-family: inherit;
+    }
+    .tag-editor-remove {
+      padding: 4px 0;
+      border: 0;
+      background: none;
+      color: var(--nt-tag-red-text);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .tag-editor-remove[hidden] {
+      display: none;
+    }
+    .tag-editor-done {
+      height: 26px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 6px;
+      background-color: var(--nt-tag-blue-text);
+      color: #ffffff;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .tag-editor-done:hover {
+      filter: brightness(1.08);
     }
   </style>
 </head>
 <body>
   <h1 class="title">QQ 对话框制作</h1>
+  <p class="hint">点击文字直接编辑，点头衔改颜色或删除，悬停消息可上下移动、换边或删除</p>
 
   <section>
+    <div class="toolbar">
+      <label class="control">
+        <span>对话宽度</span>
+        <input type="range" id="chat-width" min="220" max="720" step="10" value="480">
+        <output id="chat-width-out">480px</output>
+      </label>
+      <label class="control">
+        <span>气泡最大宽度</span>
+        <input type="range" id="bubble-width" min="120" max="600" step="10" value="360">
+        <output id="bubble-width-out">360px</output>
+      </label>
+      <div class="toolbar-actions">
+        <button type="button" class="tool-button" id="add-text">＋ 文字消息</button>
+        <button type="button" class="tool-button" id="add-image">＋ 图片消息</button>
+      </div>
+    </div>
+
     <div class="list">
       <article class="bubble">
-        <div class="col">
-          <img class="avatar" src="http://placekitten.com/64/64">
-        </div>
+        <img class="avatar" src="https://picsum.photos/seed/qq-avatar/64/64" title="点击更换头像" data-replace-image>
         <div class="col2">
-          <h2 class="name" contenteditable>文本消息</h2>
-          <p class="message" contenteditable>目前只模拟了 PC QQ，根据浏览器不同会导致很大的渲染差异，请自己随时打开控制台调整 CSS</p>
+          <div class="meta">
+            <button type="button" class="tag purple" aria-haspopup="dialog">LV100 潜水冠军</button>
+            <span class="name" contenteditable spellcheck="false" aria-label="昵称">阿澄</span>
+            <button type="button" class="add-tag" hidden>＋ 头衔</button>
+          </div>
+          <p class="message" contenteditable spellcheck="false" aria-label="消息内容">新版气泡效果出来了，感觉怎么样？</p>
+        </div>
+        <div class="row-tools">
+          <button type="button" class="row-tool" data-action="move-up" title="上移">上移</button>
+          <button type="button" class="row-tool" data-action="move-down" title="下移">下移</button>
+          <button type="button" class="row-tool" data-action="toggle-side" title="切换消息左右位置">换边</button>
+          <button type="button" class="row-tool danger" data-action="delete" title="删除消息">删除</button>
         </div>
       </article>
       <article class="bubble">
-        <div class="col">
-          <img class="avatar" src="http://placekitten.com/64/64">
-        </div>
+        <img class="avatar" src="https://picsum.photos/seed/qq-avatar/64/64" title="点击更换头像" data-replace-image>
         <div class="col2">
-          <h2 class="name" contenteditable>纯图片消息</h2>
+          <div class="meta">
+            <span class="name" contenteditable spellcheck="false" aria-label="昵称">小满</span>
+            <button type="button" class="add-tag">＋ 头衔</button>
+          </div>
           <p class="message image">
-            <img src="http://placekitten.com/400/300">
+            <img src="https://picsum.photos/seed/qq-photo/400/300" title="点击更换图片" data-replace-image>
           </p>
+        </div>
+        <div class="row-tools">
+          <button type="button" class="row-tool" data-action="move-up" title="上移">上移</button>
+          <button type="button" class="row-tool" data-action="move-down" title="下移">下移</button>
+          <button type="button" class="row-tool" data-action="toggle-side" title="切换消息左右位置">换边</button>
+          <button type="button" class="row-tool danger" data-action="delete" title="删除消息">删除</button>
         </div>
       </article>
       <article class="bubble me">
-        <div class="col">
-          <img class="avatar" src="http://placekitten.com/64/64">
-        </div>
+        <img class="avatar" src="https://picsum.photos/seed/qq-avatar/64/64" title="点击更换头像" data-replace-image>
         <div class="col2">
-          <p class="message" contenteditable>喵喵喵</p>
+          <p class="message" contenteditable spellcheck="false" aria-label="消息内容">比之前自然多了。</p>
+        </div>
+        <div class="row-tools">
+          <button type="button" class="row-tool" data-action="move-up" title="上移">上移</button>
+          <button type="button" class="row-tool" data-action="move-down" title="下移">下移</button>
+          <button type="button" class="row-tool" data-action="toggle-side" title="切换消息左右位置">换边</button>
+          <button type="button" class="row-tool danger" data-action="delete" title="删除消息">删除</button>
         </div>
       </article>
     </div>
   </section>
 
+  <template id="tpl-text">
+    <article class="bubble">
+      <img class="avatar" src="https://picsum.photos/seed/qq-avatar/64/64" title="点击更换头像" data-replace-image>
+      <div class="col2">
+        <div class="meta">
+          <span class="name" contenteditable spellcheck="false" aria-label="昵称"></span>
+          <button type="button" class="add-tag">＋ 头衔</button>
+        </div>
+        <p class="message" contenteditable spellcheck="false" aria-label="消息内容"></p>
+      </div>
+      <div class="row-tools">
+        <button type="button" class="row-tool" data-action="move-up" title="上移">上移</button>
+        <button type="button" class="row-tool" data-action="move-down" title="下移">下移</button>
+        <button type="button" class="row-tool" data-action="toggle-side" title="切换消息左右位置">换边</button>
+        <button type="button" class="row-tool danger" data-action="delete" title="删除消息">删除</button>
+      </div>
+    </article>
+  </template>
+  <template id="tpl-image">
+    <article class="bubble">
+      <img class="avatar" src="https://picsum.photos/seed/qq-avatar/64/64" title="点击更换头像" data-replace-image>
+      <div class="col2">
+        <div class="meta">
+          <span class="name" contenteditable spellcheck="false" aria-label="昵称"></span>
+          <button type="button" class="add-tag">＋ 头衔</button>
+        </div>
+        <p class="message image">
+          <img src="https://picsum.photos/seed/qq-photo/400/300" title="点击更换图片" data-replace-image>
+        </p>
+      </div>
+      <div class="row-tools">
+        <button type="button" class="row-tool" data-action="move-up" title="上移">上移</button>
+        <button type="button" class="row-tool" data-action="move-down" title="下移">下移</button>
+        <button type="button" class="row-tool" data-action="toggle-side" title="切换消息左右位置">换边</button>
+        <button type="button" class="row-tool danger" data-action="delete" title="删除消息">删除</button>
+      </div>
+    </article>
+  </template>
+
+  <input type="file" id="file-picker" accept="image/*" hidden>
+  <div class="tag-editor" id="tag-editor" role="dialog" aria-label="编辑头衔" hidden>
+    <input class="tag-editor-input" type="text" placeholder="输入头衔" maxlength="24" aria-label="头衔文字" autocomplete="off" spellcheck="false">
+    <div class="tag-colors" role="group" aria-label="头衔颜色">
+      <button type="button" class="swatch active" data-color="purple" style="--swatch: #aa76f6" aria-label="紫色" aria-pressed="true"></button>
+      <button type="button" class="swatch" data-color="blue" style="--swatch: #0099ff" aria-label="蓝色" aria-pressed="false"></button>
+      <button type="button" class="swatch" data-color="orange" style="--swatch: #ff8d40" aria-label="橙色" aria-pressed="false"></button>
+      <button type="button" class="swatch" data-color="red" style="--swatch: #f74c30" aria-label="红色" aria-pressed="false"></button>
+      <button type="button" class="swatch" data-color="green" style="--swatch: #769698" aria-label="绿色" aria-pressed="false"></button>
+      <button type="button" class="swatch" data-color="gray" style="--swatch: #9e9e9e" aria-label="灰色" aria-pressed="false"></button>
+    </div>
+    <div class="tag-editor-actions">
+      <button type="button" class="tag-editor-remove" hidden>删除头衔</button>
+      <button type="button" class="tag-editor-done">完成</button>
+    </div>
+  </div>
+
   <script>
-    function dropImage(el) {
-      el.ondragover = function dragging(ev) {
-        ev.preventDefault()
-      }
-      el.ondrop = function drop(ev) {
-        ev.preventDefault()
-        this.src = URL.createObjectURL(ev.dataTransfer.files[0])
+    const listEl = document.querySelector('.list');
+    const tagEditor = document.getElementById('tag-editor');
+    const tagInput = tagEditor.querySelector('.tag-editor-input');
+    const swatches = Array.from(tagEditor.querySelectorAll('.swatch'));
+    const removeTagBtn = tagEditor.querySelector('.tag-editor-remove');
+    const doneTagBtn = tagEditor.querySelector('.tag-editor-done');
+    const tagColors = ['purple', 'blue', 'orange', 'red', 'green', 'gray'];
+    let activeTag = null;
+
+    function getTagColor(tag) {
+      return tagColors.find(color => tag.classList.contains(color)) || 'purple';
+    }
+
+    function applySwatchState(color) {
+      for (const swatch of swatches) {
+        const active = swatch.dataset.color === color;
+        swatch.classList.toggle('active', active);
+        swatch.setAttribute('aria-pressed', String(active));
       }
     }
-    document.querySelectorAll('img[src*=placekitten]').forEach(dropImage)
+
+    function setTagColor(color) {
+      if (!activeTag) return;
+      activeTag.color = color;
+      applySwatchState(color);
+      const tag = activeTag.bubble.querySelector('.tag');
+      if (tag) {
+        tag.classList.remove(...tagColors);
+        tag.classList.add(color);
+      }
+    }
+
+    function syncTag() {
+      if (!activeTag) return;
+      const { bubble, color } = activeTag;
+      const meta = bubble.querySelector('.meta');
+      const name = meta.querySelector('.name');
+      const addBtn = meta.querySelector('.add-tag');
+      const text = tagInput.value.trim();
+      let tag = meta.querySelector('.tag');
+
+      if (!text) {
+        if (tag) tag.remove();
+        if (addBtn) addBtn.hidden = false;
+        removeTagBtn.hidden = true;
+        return;
+      }
+
+      if (!tag) {
+        tag = document.createElement('button');
+        tag.type = 'button';
+        tag.setAttribute('aria-haspopup', 'dialog');
+        tag.addEventListener('click', onTagClick);
+        meta.insertBefore(tag, name);
+      }
+      tag.className = 'tag ' + color;
+      tag.textContent = text;
+      if (addBtn) addBtn.hidden = true;
+      removeTagBtn.hidden = false;
+    }
+
+    function positionTagEditor(anchor) {
+      const rect = anchor.getBoundingClientRect();
+      const margin = 8;
+      const width = tagEditor.offsetWidth;
+      const height = tagEditor.offsetHeight;
+      let left = rect.left;
+      let top = rect.bottom + 6;
+      if (left + width > innerWidth - margin) left = innerWidth - margin - width;
+      if (left < margin) left = margin;
+      if (top + height > innerHeight - margin) top = Math.max(margin, rect.top - height - 6);
+      tagEditor.style.left = left + 'px';
+      tagEditor.style.top = top + 'px';
+    }
+
+    function onTagClick(ev) {
+      ev.stopPropagation();
+      const tag = ev.currentTarget;
+      if (activeTag && activeTag.anchor === tag) {
+        closeTagEditor(true);
+        return;
+      }
+      openTagEditor(tag, tag.closest('.bubble'));
+    }
+
+    function onAddTagClick(ev) {
+      ev.stopPropagation();
+      openTagEditor(ev.currentTarget, ev.currentTarget.closest('.bubble'));
+    }
+
+    function onDocumentPointerDown(ev) {
+      if (!activeTag) return;
+      if (tagEditor.contains(ev.target)) return;
+      if (ev.target === activeTag.anchor) return;
+      closeTagEditor();
+    }
+
+    function onViewportChange() {
+      closeTagEditor();
+    }
+
+    function openTagEditor(anchor, bubble) {
+      closeTagEditor();
+      const meta = bubble.querySelector('.meta');
+      if (!meta) return;
+      const tag = meta.querySelector('.tag');
+      activeTag = { bubble, anchor, color: tag ? getTagColor(tag) : 'purple' };
+      tagInput.value = tag ? tag.textContent.trim() : '';
+      applySwatchState(activeTag.color);
+      removeTagBtn.hidden = !tag;
+      tagEditor.hidden = false;
+      positionTagEditor(anchor);
+      tagInput.focus();
+      const end = tagInput.value.length;
+      tagInput.setSelectionRange(end, end);
+      document.addEventListener('pointerdown', onDocumentPointerDown);
+      window.addEventListener('resize', onViewportChange);
+      window.addEventListener('scroll', onViewportChange);
+    }
+
+    function closeTagEditor(restoreFocus = false) {
+      if (!activeTag) return;
+      const { bubble } = activeTag;
+      activeTag = null;
+      tagEditor.hidden = true;
+      document.removeEventListener('pointerdown', onDocumentPointerDown);
+      window.removeEventListener('resize', onViewportChange);
+      window.removeEventListener('scroll', onViewportChange);
+      if (restoreFocus) {
+        const target = bubble.querySelector('.tag') || bubble.querySelector('.add-tag');
+        if (target && !target.hidden) target.focus();
+      }
+    }
+
+    tagInput.addEventListener('input', syncTag);
+    tagEditor.addEventListener('keydown', ev => {
+      if (ev.isComposing) return;
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        closeTagEditor(true);
+      } else if (ev.key === 'Enter' && ev.target === tagInput) {
+        ev.preventDefault();
+        closeTagEditor(true);
+      }
+    });
+    for (const swatch of swatches) {
+      swatch.addEventListener('click', () => setTagColor(swatch.dataset.color));
+    }
+    removeTagBtn.addEventListener('click', () => {
+      tagInput.value = '';
+      syncTag();
+      closeTagEditor(true);
+    });
+    doneTagBtn.addEventListener('click', () => closeTagEditor(true));
+
+    function insertAtCaret(text) {
+      const selection = window.getSelection();
+      if (!selection || !selection.rangeCount) return;
+      const range = selection.getRangeAt(0);
+      range.deleteContents();
+      const node = document.createTextNode(text);
+      range.insertNode(node);
+      range.setStartAfter(node);
+      range.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+
+    function setupEditable(el) {
+      el.addEventListener('paste', ev => {
+        ev.preventDefault();
+        const text = ev.clipboardData.getData('text/plain');
+        insertAtCaret(el.classList.contains('name') ? text.replace(/\s+/g, ' ') : text);
+      });
+      el.addEventListener('keydown', ev => {
+        if (ev.isComposing || ev.key !== 'Enter') return;
+        ev.preventDefault();
+        if (el.classList.contains('name')) el.blur();
+        else insertAtCaret('\n');
+      });
+    }
+
+    function setupTagRow(meta) {
+      const tag = meta.querySelector('.tag');
+      const addBtn = meta.querySelector('.add-tag');
+      if (tag) tag.addEventListener('click', onTagClick);
+      if (addBtn) {
+        addBtn.hidden = Boolean(tag);
+        addBtn.addEventListener('click', onAddTagClick);
+      }
+    }
+
+    const filePicker = document.getElementById('file-picker');
+    let filePickerTarget = null;
+    filePicker.addEventListener('change', () => {
+      const file = filePicker.files && filePicker.files[0];
+      if (file && filePickerTarget) filePickerTarget.src = URL.createObjectURL(file);
+      filePickerTarget = null;
+    });
+
+    function setupReplaceableImage(el) {
+      el.addEventListener('dragover', ev => ev.preventDefault());
+      el.addEventListener('drop', ev => {
+        ev.preventDefault();
+        const file = ev.dataTransfer.files[0];
+        if (file && file.type.startsWith('image/')) el.src = URL.createObjectURL(file);
+      });
+      el.addEventListener('click', () => {
+        filePickerTarget = el;
+        filePicker.value = '';
+        filePicker.click();
+      });
+    }
+
+    function updateMoveButtons() {
+      const bubbles = Array.from(listEl.children).filter(el => el.classList.contains('bubble'));
+      bubbles.forEach((bubble, index) => {
+        const up = bubble.querySelector('[data-action="move-up"]');
+        const down = bubble.querySelector('[data-action="move-down"]');
+        if (up) up.disabled = index === 0;
+        if (down) down.disabled = index === bubbles.length - 1;
+      });
+    }
+
+    function setupBubble(bubble) {
+      const meta = bubble.querySelector('.meta');
+      if (meta) setupTagRow(meta);
+      bubble.querySelectorAll('[contenteditable]').forEach(setupEditable);
+      bubble.querySelectorAll('[data-replace-image]').forEach(setupReplaceableImage);
+      const moveUpBtn = bubble.querySelector('[data-action="move-up"]');
+      if (moveUpBtn) {
+        moveUpBtn.addEventListener('click', () => {
+          const previous = bubble.previousElementSibling;
+          if (previous && previous.classList.contains('bubble')) listEl.insertBefore(bubble, previous);
+          updateMoveButtons();
+        });
+      }
+      const moveDownBtn = bubble.querySelector('[data-action="move-down"]');
+      if (moveDownBtn) {
+        moveDownBtn.addEventListener('click', () => {
+          const next = bubble.nextElementSibling;
+          if (next && next.classList.contains('bubble')) listEl.insertBefore(next, bubble);
+          updateMoveButtons();
+        });
+      }
+      const toggleSideBtn = bubble.querySelector('[data-action="toggle-side"]');
+      if (toggleSideBtn) toggleSideBtn.addEventListener('click', () => bubble.classList.toggle('me'));
+      const deleteBtn = bubble.querySelector('[data-action="delete"]');
+      if (deleteBtn) {
+        deleteBtn.addEventListener('click', () => {
+          if (activeTag && activeTag.bubble === bubble) closeTagEditor();
+          bubble.remove();
+          updateMoveButtons();
+        });
+      }
+    }
+
+    const tplText = document.getElementById('tpl-text');
+    const tplImage = document.getElementById('tpl-image');
+
+    function addMessage(template, focusSelector) {
+      const fragment = template.content.cloneNode(true);
+      const bubble = fragment.querySelector('.bubble');
+      listEl.appendChild(fragment);
+      setupBubble(bubble);
+      updateMoveButtons();
+      const target = bubble.querySelector(focusSelector);
+      if (target) target.focus();
+      bubble.scrollIntoView({ block: 'nearest' });
+    }
+
+    document.getElementById('add-text').addEventListener('click', () => addMessage(tplText, '.message'));
+    document.getElementById('add-image').addEventListener('click', () => addMessage(tplImage, '.name'));
+
+    function bindRange(id, property) {
+      const input = document.getElementById(id);
+      const output = document.getElementById(id + '-out');
+      function apply() {
+        const value = input.value + 'px';
+        listEl.style.setProperty(property, value);
+        output.textContent = value;
+      }
+      input.addEventListener('input', apply);
+      apply();
+    }
+    bindRange('chat-width', '--nt-chat-width');
+    bindRange('bubble-width', '--nt-bubble-max');
+
+    document.querySelectorAll('.bubble').forEach(setupBubble);
+    updateMoveButtons();
   </script>
 </body>
 </html>
